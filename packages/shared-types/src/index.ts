@@ -101,7 +101,9 @@ export type InvestigationEventType =
   | 'recovery.step_result'
   | 'recovery.verified'
   | 'investigation.completed'
-  | 'investigation.failed';
+  | 'investigation.retrying'
+  | 'investigation.failed'
+  | 'verification.stability';
 
 export interface InvestigationEvent {
   type: InvestigationEventType;

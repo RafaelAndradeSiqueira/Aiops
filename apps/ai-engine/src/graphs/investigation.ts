@@ -55,7 +55,6 @@ export interface InvestigationDeps {
   maxIterations: number;
   maxToolCalls: number;
   /** Inicia o Recovery Approval Graph para o plano criado (até a pausa de aprovação). */
-  startApproval: (plan: PlanRef) => Promise<void>;
 }
 
 const INVESTIGATORS: InvestigatorAgentName[] = ['log_analyst', 'metrics_analyst', 'deployment_analyst', 'database_analyst'];
@@ -174,8 +173,12 @@ export function buildInvestigationGraph(deps: InvestigationDeps, checkpointer?: 
     return { recoveryPlan: ref };
   };
 
+  /**
+   * Marca a investigação como aguardando aprovação. O Recovery Approval Graph é iniciado
+   * pelo engine APÓS este grafo terminar: invocá-lo dentro de um nó faria o interrupt()
+   * do grafo de aprovação se propagar para este grafo (contexto herdado do LangGraph).
+   */
   const createApproval = async (s: InvestigationGraphState) => {
-    await deps.startApproval(s.recoveryPlan!);
     await usage(s);
     return { outcome: 'awaiting_approval' as const };
   };

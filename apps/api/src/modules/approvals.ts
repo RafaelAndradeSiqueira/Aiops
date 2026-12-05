@@ -109,7 +109,7 @@ export class ApprovalsController {
       return tx.approval.findUniqueOrThrow({ where: { id } });
     });
     await this.audit.log(ctx, `approval.${decision.toLowerCase()}`, 'approval', id, { planId: a.recoveryPlanId, planHash: a.planHash, planVersion: a.planVersion, comment: comment ?? null });
-    await this.queues.add(QUEUES.recovery, 'decision', { planId: a.recoveryPlanId, approvalId: id, decision, decidedById: ctx.userId }, `decision:${id}`);
+    await this.queues.add(QUEUES.recovery, 'decision', { planId: a.recoveryPlanId, approvalId: id, decision, decidedById: ctx.userId }, `decision-${id}`);
     return updated;
   }
 }

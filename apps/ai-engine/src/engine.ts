@@ -81,6 +81,13 @@ export class InvestigationEngine {
     await this.approvalGraph().invoke({ planId: plan.planId }, { configurable: { thread_id: approvalThreadId(plan.planId) } });
   }
 
+  /** Inicia o grafo de aprovação apenas se ainda não estiver pausado aguardando decisão (idempotente para retries). */
+  async ensureApproval(plan: PlanRef): Promise<void> {
+    const state = await this.approvalGraph().getState({ configurable: { thread_id: approvalThreadId(plan.planId) } });
+    if (state.next.length > 0 || state.values?.outcome) return;
+    await this.startApproval(plan);
+  }
+
   /** Retoma o grafo de aprovação com a decisão humana (já registrada pela API). */
   async resumeApproval(planId: string, decision: HumanDecision) {
     const graph = this.approvalGraph();
@@ -91,7 +98,12 @@ export class InvestigationEngine {
     return { outcome: out.outcome, reason: out.reason };
   }
 
-  async runInvestigation(investigationId: string) {
+  /**
+   * @param opts.finalAttempt quando false, uma falha devolve a investigação para QUEUED
+   * (o retry do BullMQ retoma do último checkpoint); na última tentativa marca FAILED.
+   */
+  async runInvestigation(investigationId: string, opts: { finalAttempt?: boolean } = {}) {
+    const finalAttempt = opts.finalAttempt ?? true;
     const { prisma } = this.o;
     const inv = await prisma.investigation.findUniqueOrThrow({ where: { id: investigationId }, include: { incident: { include: { service: true } } } });
     if (['COMPLETED', 'FAILED', 'CANCELLED', 'AWAITING_APPROVAL', 'EXECUTING'].includes(inv.status)) return { skipped: true, status: inv.status };
@@ -144,15 +156,17 @@ export class InvestigationEngine {
           integrationIds: serverToIntegration,
           maxIterations: this.o.llmEnv.INVESTIGATION_MAX_ITERATIONS,
           maxToolCalls: this.o.llmEnv.AGENT_MAX_TOOL_CALLS,
-          startApproval: (plan) => this.startApproval(plan),
         },
         this.o.checkpointer,
       );
       const config = { configurable: { thread_id: inv.threadId }, recursionLimit: 60 };
       const existing = await graph.getState(config);
       // Retomada após falha do worker: continua do último checkpoint em vez de recomeçar.
-      const out = existing.next.length > 0 ? await graph.invoke(null, config) : await graph.invoke({ investigationId: inv.id, incident: context }, config);
-      if (out.outcome !== 'awaiting_approval') {
+      const finished = existing.next.length === 0 && existing.values?.outcome;
+      const out = finished ? existing.values : existing.next.length > 0 ? await graph.invoke(null, config) : await graph.invoke({ investigationId: inv.id, incident: context }, config);
+      if (out.outcome === 'awaiting_approval' && out.recoveryPlan) {
+        await this.ensureApproval(out.recoveryPlan as PlanRef);
+      } else {
         await prisma.$transaction([
           prisma.investigation.update({ where: { id: inv.id }, data: { status: 'COMPLETED', completedAt: new Date() } }),
           prisma.incident.update({ where: { id: incident.id }, data: { status: 'OPEN' } }),
@@ -162,6 +176,11 @@ export class InvestigationEngine {
       return { skipped: false, outcome: out.outcome, usage: budget.snapshot() };
     } catch (err) {
       const message = (err as Error).message.slice(0, 1000);
+      if (!finalAttempt) {
+        await prisma.investigation.update({ where: { id: inv.id }, data: { status: 'QUEUED', error: `Tentativa falhou (será retomada do checkpoint): ${message}` } });
+        await repo.publish(inv.id, 'investigation.retrying', { error: message });
+        throw err;
+      }
       await prisma.investigation.update({ where: { id: inv.id }, data: { status: 'FAILED', error: message, completedAt: new Date(), llmCalls: budget.llmCalls, totalTokens: budget.totalTokens, toolCalls: budget.toolCalls } });
       await prisma.incident.update({ where: { id: incident.id }, data: { status: 'OPEN' } });
       await repo.publish(inv.id, 'investigation.failed', { error: message });

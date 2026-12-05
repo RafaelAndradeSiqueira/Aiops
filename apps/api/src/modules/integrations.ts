@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { decryptJson, encryptJson, type IntegrationProvider } from '@aiops/database';
+import { integrationAllowedHosts, isAllowedIntegrationUrl, validatePostgresConnectionString } from '@aiops/shared-schemas';
 import { INTEGRATION_PROVIDERS } from '@aiops/shared-types';
 import { IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import pg from 'pg';
@@ -32,6 +33,8 @@ export class UpdateIntegrationDto {
   @ApiPropertyOptional() @IsOptional() @IsObject() secrets?: Record<string, string>;
 }
 
+const allowedHosts = () => integrationAllowedHosts(process.env.INTEGRATION_ALLOWED_HOSTS);
+
 function pick(provider: IntegrationProvider, kind: 'config' | 'secrets', input?: Record<string, string>) {
   if (!input) return undefined;
   const allowed = SPEC[provider][kind];
@@ -39,7 +42,11 @@ function pick(provider: IntegrationProvider, kind: 'config' | 'secrets', input?:
   for (const [k, v] of Object.entries(input)) {
     if (!allowed.includes(k)) throw new BadRequestException(`Campo ${kind}.${k} não suportado para ${provider}`);
     if (typeof v !== 'string' || v.length > 2000) throw new BadRequestException(`Valor inválido em ${kind}.${k}`);
-    if (k.toLowerCase().includes('url') && !/^https?:\/\//.test(v)) throw new BadRequestException(`${k} deve ser uma URL http(s)`);
+    if (k.toLowerCase().includes('url') && !isAllowedIntegrationUrl(v, allowedHosts())) throw new BadRequestException(`${k} deve ser uma URL http(s) para um host em INTEGRATION_ALLOWED_HOSTS`);
+    if (k === 'connectionString') {
+      const check = validatePostgresConnectionString(v, allowedHosts());
+      if (!check.ok) throw new BadRequestException(`connectionString rejeitada: ${check.reason}`);
+    }
     out[k] = v;
   }
   return out;
@@ -54,6 +61,7 @@ function view(r: Row) {
 
 async function probe(provider: IntegrationProvider, config: Record<string, string>, secrets: Record<string, string>): Promise<{ ok: boolean; message: string }> {
   const get = async (url: string, headers: Record<string, string> = {}) => {
+    if (!isAllowedIntegrationUrl(url, allowedHosts())) return { ok: false, message: 'host fora de INTEGRATION_ALLOWED_HOSTS' };
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(5000), redirect: 'manual' });
     return res.ok ? { ok: true, message: `HTTP ${res.status}` } : { ok: false, message: `HTTP ${res.status}` };
   };
@@ -72,15 +80,23 @@ async function probe(provider: IntegrationProvider, config: Record<string, strin
         return secrets.token ? await get(`${config.baseUrl ?? 'https://sentry.io'}/api/0/`, { authorization: `Bearer ${secrets.token}` }) : { ok: false, message: 'token ausente' };
       case 'POSTGRES': {
         if (!secrets.connectionString) return { ok: false, message: 'connectionString ausente' };
+        const check = validatePostgresConnectionString(secrets.connectionString, allowedHosts());
+        if (!check.ok) return { ok: false, message: check.reason };
         const client = new pg.Client({ connectionString: secrets.connectionString, connectionTimeoutMillis: 4000 });
-        await client.connect();
-        const r = await client.query<{ ro: string }>("SELECT current_setting('default_transaction_read_only') AS ro");
-        await client.end();
+        let r: { rows: Array<{ ro: string }> };
+        try {
+          await client.connect();
+          r = await client.query<{ ro: string }>("SELECT current_setting('default_transaction_read_only') AS ro");
+        } finally {
+          await client.end().catch(() => undefined);
+        }
         return r.rows[0]?.ro === 'on' ? { ok: true, message: 'conectado (somente leitura)' } : { ok: false, message: 'role NÃO é somente leitura — configure default_transaction_read_only' };
       }
     }
   } catch (err) {
-    return { ok: false, message: (err as Error).message.replace(/(postgres(?:ql)?:\/\/[^:\s]+:)[^@\s]+@/gi, '$1[REDACTED]@').slice(0, 200) };
+    // Mensagem genérica: erros brutos de rede/driver podem revelar topologia interna.
+    const code = (err as { code?: string }).code;
+    return { ok: false, message: code === '28P01' ? 'falha de autenticação' : code === 'ECONNREFUSED' ? 'conexão recusada' : (err as Error).name === 'TimeoutError' ? 'tempo esgotado' : 'falha de conexão' };
   }
 }
 
@@ -121,6 +137,12 @@ export class IntegrationsController {
   @RequirePermission('integrations:write')
   async update(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateIntegrationDto) {
     const current = await this.find(ctx, id);
+    const currentConfig = (current.config ?? {}) as Record<string, string>;
+    const endpointChanged = Object.entries(dto.config ?? {}).some(([k, v]) => k.toLowerCase().includes('url') && currentConfig[k] !== v);
+    // Trocar o endpoint sem reenviar os segredos permitiria redirecionar tokens existentes para outro host.
+    if (endpointChanged && SPEC[current.provider].secrets.length && current.secretsEncrypted && !dto.secrets) {
+      throw new BadRequestException('Ao alterar URLs da integração, reenvie os segredos (eles não são reaproveitados para um novo endpoint)');
+    }
     const secrets = dto.secrets ? { ...decryptJson(current.secretsEncrypted, env.ENCRYPTION_KEY), ...pick(current.provider, 'secrets', dto.secrets) } : undefined;
     const row = await this.prisma.client.integration.update({
       where: { id: current.id },

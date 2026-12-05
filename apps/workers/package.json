@@ -1,0 +1,21 @@
+{
+  "name": "@aiops/workers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node --enable-source-maps dist/main.js",
+    "dev": "pnpm run build && node --enable-source-maps dist/main.js"
+  },
+  "dependencies": {
+    "@aiops/ai-engine": "workspace:*",
+    "@aiops/config": "workspace:*",
+    "@aiops/database": "workspace:*",
+    "@aiops/logger": "workspace:*",
+    "@aiops/shared-types": "workspace:*",
+    "bullmq": "^6.7.12",
+    "ioredis": "^5.8.2"
+  }
+}
