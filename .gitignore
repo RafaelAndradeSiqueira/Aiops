@@ -14,3 +14,6 @@ apps/web/playwright-report/
 .vite/
 .turbo/
 tmp/
+
+# artefatos locais de testes manuais
+tmp-*
