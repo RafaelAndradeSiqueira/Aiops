@@ -14,8 +14,8 @@ Atualizado: 2026-12-05
 
 ## Testes existentes
 - `apps/ai-engine/test/mcp-lab.integration.test.ts` (8 testes, requer lab rodando) — passando.
-- Testes unitários: ainda não escritos.
+- Unitários 28, API 13, Playwright 5 — todos passando em 2026-12-05.
 
 ## Pendências conhecidas
 - Aprovação `4fcc8b40…` (primeira execução, antes da correção) ficou REJECTED com plano PENDING_APPROVAL; job na DLQ. Artefato do bug corrigido, só no banco local.
-- Lint/Prettier não configurados. Frontend, Playwright, eval, docs finais pendentes.
+- Pendentes: resultado da avaliação, docs finais, relatório final.

@@ -8,7 +8,7 @@ Legenda: ✅ concluído e verificado · 🟡 em andamento · ⬜ pendente · ⚠
 ## Fase 1 — Fundação ✅ (lint/prettier ⬜)
 - ✅ Workspace pnpm, tsconfig base, compose (pgvector:pg17 5433, redis, prometheus, loki, grafana), Prisma 7 (15 entidades, pgvector + HNSW), pacotes compartilhados.
 - ✅ Seed (orgs `aiops-lab` e `outra-org`, 4 papéis + usuário de outra org, projeto/serviço `demo-api`, integrações do lab com segredos criptografados).
-- ⬜ ESLint/Prettier configurados e rodando.
+- ✅ ESLint (flat) e Prettier configurados e aplicados.
 
 ## Fase 2 — Laboratório ✅
 - ✅ demo-api com 8 cenários reais, métricas Prometheus, logs no Loki, registro de deployments, endpoints de recuperação (token admin).
@@ -27,12 +27,13 @@ Legenda: ✅ concluído e verificado · 🟡 em andamento · ⬜ pendente · ⚠
 - ✅ API NestJS (auth, tenancy, RBAC, catálogo, integrações com allowlist de egress, incidentes, investigações + SSE, aprovações, relatórios JSON/Markdown, auditoria, health, /metrics, Swagger).
 - ✅ Workers BullMQ (investigação com retry via checkpoint, recuperação, verificação tardia, embeddings, DLQ, reconciliador de decisões).
 - ✅ E2E manual real (2026-12-05): cenário `bad-deployment` → diagnóstico `deployment_regression` → plano rollback v1.3.2 → aprovação OWNER → execução → verificação (erro 5xx 0%) → incidente RESOLVED → embedding indexado.
-- ⬜ Testes unitários automatizados de autorização/validação/tenancy (próxima tarefa).
+- ✅ Testes: 28 unitários (ai-engine), 13 de API (tenancy/RBAC/aprovações), 8 integração MCP.
 
-## Fase 7 — Frontend ⬜
+## Fase 7 — Frontend ✅ (fluxo completo deadlock validado pela UI)
 React/Vite: dashboard, catálogo, integrações, incidentes, investigação ao vivo (SSE), evidências, hipóteses, aprovações, relatórios.
 
-## Fase 8 — Testes, avaliação e entrega ⬜
+## Fase 8 — Testes, avaliação e entrega 🟡
+- ✅ Playwright 5/5 (Edge). 🟡 `pnpm eval` em execução. ⬜ Docs finais e relatório final.
 Unit (vitest), integração API (supertest), Playwright E2E, harness de avaliação dos 8 cenários (`pnpm eval`), docs finais, relatório final.
 
 ## Problemas encontrados
