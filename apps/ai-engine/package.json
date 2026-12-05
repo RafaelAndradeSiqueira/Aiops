@@ -1,0 +1,40 @@
+{
+  "name": "@aiops/ai-engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Motor de investigação: agentes, grafos LangGraph, hub MCP, memória pgvector e avaliação",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "source": "./src/index.ts", "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "eval": "pnpm run build && node --enable-source-maps dist/eval/run.js"
+  },
+  "dependencies": {
+    "@aiops/config": "workspace:*",
+    "@aiops/database": "workspace:*",
+    "@aiops/logger": "workspace:*",
+    "@aiops/mcp-common": "workspace:*",
+    "@aiops/mcp-database": "workspace:*",
+    "@aiops/mcp-deployment": "workspace:*",
+    "@aiops/mcp-github": "workspace:*",
+    "@aiops/mcp-logs": "workspace:*",
+    "@aiops/mcp-observability": "workspace:*",
+    "@aiops/mcp-recovery": "workspace:*",
+    "@aiops/mcp-sentry": "workspace:*",
+    "@aiops/shared-schemas": "workspace:*",
+    "@aiops/shared-types": "workspace:*",
+    "@langchain/core": "^1.5.2",
+    "@langchain/langgraph": "^1.7.7",
+    "@langchain/langgraph-checkpoint-postgres": "^1.2.0",
+    "@langchain/openai": "^1.8.6",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  }
+}

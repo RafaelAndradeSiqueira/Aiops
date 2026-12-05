@@ -47,7 +47,7 @@ export const securityEnvSchema = z.object({
 
 export const llmEnvSchema = z
   .object({
-    LLM_MODE: z.enum(['openrouter', 'fake']).default('openrouter'),
+    LLM_MODE: z.enum(['openrouter', 'rule-based']).default('openrouter'),
     OPENROUTER_API_KEY: optionalString,
     OPENROUTER_MODEL: z.preprocess(emptyToUndefined, z.string().default('anthropic/claude-sonnet-4.5')),
     OPENROUTER_BASE_URL: z.preprocess(emptyToUndefined, z.url().default('https://openrouter.ai/api/v1')),
