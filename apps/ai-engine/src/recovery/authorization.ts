@@ -1,4 +1,4 @@
-import { canonicalJson, hashCanonical, recoveryOperationSchema, type ApprovalBinding } from '@aiops/shared-schemas';
+import { canonicalJson, computePlanHash, recoveryOperationSchema, type ApprovalBinding } from '@aiops/shared-schemas';
 import { hasPermission, type Role } from '@aiops/shared-types';
 
 export interface PlanStep {
@@ -7,17 +7,7 @@ export interface PlanStep {
   rationale?: string;
 }
 
-/** Hash canônico que vincula a aprovação ao plano imutável e ao seu escopo. */
-export function computePlanHash(binding: ApprovalBinding): string {
-  return hashCanonical({
-    organizationId: binding.organizationId,
-    serviceId: binding.serviceId,
-    environment: binding.environment,
-    planId: binding.planId,
-    planVersion: binding.planVersion,
-    steps: binding.steps.map((s) => ({ operation: s.operation, params: s.params })),
-  });
-}
+export { computePlanHash };
 
 export const operationParamsOf = (steps: PlanStep[]) => steps.map((s) => ({ operation: s.operation, params: s.params }));
 

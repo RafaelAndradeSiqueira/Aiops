@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hashCanonical } from './hash.js';
 
 export const LAB_SCENARIOS = [
   'http-500',
@@ -93,4 +94,16 @@ export interface ApprovalBinding {
   planId: string;
   planVersion: number;
   steps: Array<Pick<RecoveryStep, 'operation' | 'params'>>;
+}
+
+/** Hash canônico que vincula a aprovação ao plano imutável e ao seu escopo (usado pela API e pelo executor). */
+export function computePlanHash(binding: ApprovalBinding): string {
+  return hashCanonical({
+    organizationId: binding.organizationId,
+    serviceId: binding.serviceId,
+    environment: binding.environment,
+    planId: binding.planId,
+    planVersion: binding.planVersion,
+    steps: binding.steps.map((s) => ({ operation: s.operation, params: s.params })),
+  });
 }

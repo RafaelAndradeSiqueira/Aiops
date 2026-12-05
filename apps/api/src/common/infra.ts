@@ -70,8 +70,9 @@ export class QueueService implements OnModuleDestroy {
   }
 
   async ping(): Promise<boolean> {
-    const client = await this.queue(QUEUES.investigation).client;
-    return (await client.ping()) === 'PONG';
+    // Consulta leve ao Redis através da própria fila (com timeout).
+    const counts = await Promise.race([this.queue(QUEUES.investigation).getJobCounts('waiting'), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 2000))]);
+    return typeof counts.waiting === 'number';
   }
 
   async onModuleDestroy() {
