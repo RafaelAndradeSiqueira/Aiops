@@ -1,18 +1,21 @@
-# PROJECT_STATE
+# PROJECT_STATE — AIOps Commander
 
-- **Fase atual:** 1 — Fundação (quase concluída)
-- **Última tarefa concluída:** migration inicial aplicada; pacotes compartilhados compilando.
-- **Em andamento:** seed + início da demo-api.
-- **Próxima:** Fase 2 (demo-api + cenários).
+Atualizado: 2026-12-05
 
-## Dependências principais (fixadas)
-TypeScript 6.0.3 · NestJS 12.6 · Prisma 7.10.1 · LangGraph 1.7 · MCP SDK 1.32 · Zod 4.6 · BullMQ 6 · Vitest 5 · pnpm 12.26
+## Estado atual
+- Fases 0–6 concluídas (ver IMPLEMENTATION_PLAN.md). Último commit relevante: workers + correção do grafo de aprovação.
+- Fluxo completo verificado manualmente contra o laboratório real em `LLM_MODE=rule-based` (modo controlado, sem LLM).
+- Sem `OPENROUTER_API_KEY` no ambiente: o modo OpenRouter nunca foi executado; nenhuma métrica de precisão de LLM existe.
 
-## Comandos executados com sucesso
-`docker compose up -d` · `pnpm install` · `prisma generate` · `prisma migrate deploy` · `pnpm -r --filter ./packages/** build`
+## O que roda
+- `docker compose up -d` (postgres 5433, redis, prometheus, loki, grafana 3001).
+- demo-api :4000, API :3000 (Swagger `/docs`), workers (sem porta).
+- Seed: `owner|admin|responder|viewer@aiops.local`, `outsider@outra.local`, senha `SEED_PASSWORD` (padrão do seed, apenas para o laboratório local).
 
-## Testes
-Nenhum teste escrito ainda.
+## Testes existentes
+- `apps/ai-engine/test/mcp-lab.integration.test.ts` (8 testes, requer lab rodando) — passando.
+- Testes unitários: ainda não escritos.
 
-## Erros conhecidos / bloqueios
-- Sem `OPENROUTER_API_KEY` no `.env` local: `LLM_MODE=fake` configurado no `.env` gerado.
+## Pendências conhecidas
+- Aprovação `4fcc8b40…` (primeira execução, antes da correção) ficou REJECTED com plano PENDING_APPROVAL; job na DLQ. Artefato do bug corrigido, só no banco local.
+- Lint/Prettier não configurados. Frontend, Playwright, eval, docs finais pendentes.
