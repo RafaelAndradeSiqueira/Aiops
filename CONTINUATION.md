@@ -1,6 +1,11 @@
 # CONTINUATION — próxima sessão
 
-## Em andamento ao parar (2026-12-05 ~18:20 UTC)
+## Interrompido (2026-12-05 ~18:15 UTC)
+- **Bug no demo-api**: processo caiu com erro `57P01` (conexão encerrada pelo Postgres) emitido como evento `error` sem handler em um `pg.Client`/Pool → crash. Corrigir: `pool.on('error', ...)` (e clientes avulsos) em `apps/demo-api/src/lab/db.ts`; investigar quem encerrou a conexão (provável `pg_terminate_backend`/reset de pool).
+- A avaliação foi INTERROMPIDA no caso 2/9 (`http-500`); só o controle negativo concluiu. A flag `http-500` provavelmente ficou ATIVA em `lab_flags`: ao subir o demo-api, rodar `pnpm --filter @aiops/demo-api scenario http-500 off`.
+- Há um incidente/investigação de avaliação inacabado (source='eval') no banco local.
+
+## (registro anterior)
 - Avaliação `pnpm eval` (modo rule-based) rodando em background (~50 min). Resultado em `docs/evaluation/results-rule-based-*.{json,md}`.
   Se não existir, rodar de novo: `pnpm --filter @aiops/ai-engine build && node apps/ai-engine/dist/eval/run.js` (com lab de pé, todos os cenários off). Verificar no fim que todos os cenários estão off (`pnpm --filter @aiops/demo-api scenario list`).
 
