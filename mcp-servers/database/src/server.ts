@@ -75,7 +75,12 @@ export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: 
             ORDER BY state_change ASC LIMIT 15`,
         ),
       ]);
-      return { provider: 'postgres', resource: 'pg_stat_activity', sourceReference: `${d.reference}#pg_stat_activity@${now()}`, data: { byApplication: byApp, server: settings[0], longLivedConnections: longIdle } };
+      return {
+        provider: 'postgres',
+        resource: 'pg_stat_activity',
+        sourceReference: `${d.reference}#pg_stat_activity@${now()}`,
+        data: { byApplication: byApp, server: settings[0], longLivedConnections: longIdle },
+      };
     },
   });
 
@@ -107,14 +112,20 @@ export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: 
           ORDER BY query_start ASC LIMIT $1`,
         [limit],
       );
-      return { provider: 'postgres', resource: 'pg_stat_statements', sourceReference: `${d.reference}#pg_stat_statements@${now()}`, data: { topByMeanTime: statements, statementsNote, currentlyRunning: running } };
+      return {
+        provider: 'postgres',
+        resource: 'pg_stat_statements',
+        sourceReference: `${d.reference}#pg_stat_statements@${now()}`,
+        data: { topByMeanTime: statements, statementsNote, currentlyRunning: running },
+      };
     },
   });
 
   defineTool(server, 'database', 'postgres', {
     name: 'get_database_metrics',
     title: 'Métricas do banco',
-    description: 'Contadores de pg_stat_database (commits, rollbacks, deadlocks, cache hit ratio, arquivos temporários) e tamanho do banco. Contadores são cumulativos desde stats_reset.',
+    description:
+      'Contadores de pg_stat_database (commits, rollbacks, deadlocks, cache hit ratio, arquivos temporários) e tamanho do banco. Contadores são cumulativos desde stats_reset.',
     input: {},
     handler: async () => {
       const d = get();
@@ -125,7 +136,12 @@ export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: 
                 numbackends::int AS backends, stats_reset, pg_database_size(current_database())::bigint AS size_bytes
            FROM pg_stat_database WHERE datname = current_database()`,
       );
-      return { provider: 'postgres', resource: 'pg_stat_database', sourceReference: `${d.reference}#pg_stat_database@${now()}`, data: { sampledAt: now(), ...rows[0] } };
+      return {
+        provider: 'postgres',
+        resource: 'pg_stat_database',
+        sourceReference: `${d.reference}#pg_stat_database@${now()}`,
+        data: { sampledAt: now(), ...rows[0] },
+      };
     },
   });
 
@@ -153,7 +169,12 @@ export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: 
         ),
         d.query(`SELECT deadlocks::bigint AS deadlocks_total, stats_reset FROM pg_stat_database WHERE datname = current_database()`),
       ]);
-      return { provider: 'postgres', resource: 'pg_locks', sourceReference: `${d.reference}#pg_locks@${now()}`, data: { sampledAt: now(), blockingPairs: blocking, ungrantedLocks: ungranted, ...deadlocks[0] } };
+      return {
+        provider: 'postgres',
+        resource: 'pg_locks',
+        sourceReference: `${d.reference}#pg_locks@${now()}`,
+        data: { sampledAt: now(), blockingPairs: blocking, ungrantedLocks: ungranted, ...deadlocks[0] },
+      };
     },
   });
 

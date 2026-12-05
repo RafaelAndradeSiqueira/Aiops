@@ -10,12 +10,7 @@ export const agentNameSchema = z.enum([
   'recovery_planner',
 ]);
 
-export const investigatorAgentSchema = z.enum([
-  'log_analyst',
-  'metrics_analyst',
-  'deployment_analyst',
-  'database_analyst',
-]);
+export const investigatorAgentSchema = z.enum(['log_analyst', 'metrics_analyst', 'deployment_analyst', 'database_analyst']);
 export type InvestigatorAgentName = z.infer<typeof investigatorAgentSchema>;
 
 export const findingSeveritySchema = z.enum(['critical', 'high', 'medium', 'low', 'info']);
@@ -89,8 +84,6 @@ export const rootCauseAnalysisSchema = z.object({
   explanation: z.string().max(6000),
   limitations: z.array(z.string().max(500)).max(10),
   sufficientEvidence: z.boolean(),
-  additionalInvestigation: z
-    .array(z.object({ agent: investigatorAgentSchema, objective: z.string().min(5).max(1000) }))
-    .max(4),
+  additionalInvestigation: z.array(z.object({ agent: investigatorAgentSchema, objective: z.string().min(5).max(1000) })).max(4),
 });
 export type RootCauseAnalysis = z.infer<typeof rootCauseAnalysisSchema>;

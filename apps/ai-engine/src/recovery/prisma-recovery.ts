@@ -25,18 +25,32 @@ export interface RecoveryRuntime {
 export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
   const { prisma } = rt;
 
-  const audit = (organizationId: string, action: string, resourceType: string, resourceId: string, data: Record<string, unknown>, actor: { type: 'SYSTEM' | 'USER' | 'AGENT'; id?: string | null } = { type: 'SYSTEM' }) =>
-    prisma.auditLog.create({ data: { organizationId, actorType: actor.type, actorId: actor.id ?? 'recovery-executor', action, resourceType, resourceId, data: json(data) } });
+  const audit = (
+    organizationId: string,
+    action: string,
+    resourceType: string,
+    resourceId: string,
+    data: Record<string, unknown>,
+    actor: { type: 'SYSTEM' | 'USER' | 'AGENT'; id?: string | null } = { type: 'SYSTEM' },
+  ) =>
+    prisma.auditLog.create({
+      data: { organizationId, actorType: actor.type, actorId: actor.id ?? 'recovery-executor', action, resourceType, resourceId, data: json(data) },
+    });
 
   const history = (plan: StoredPlan, eventType: string, message: string, data: Record<string, unknown> = {}) =>
     prisma.incidentHistory.create({ data: { organizationId: plan.organizationId, incidentId: plan.incidentId, eventType, message, data: json(data) } });
 
   const publish = (investigationId: string, type: InvestigationEventType, data: Record<string, unknown>) =>
-    prisma.investigation.findUniqueOrThrow({ where: { id: investigationId }, select: { organizationId: true } }).then((i) => rt.publisher({ type, investigationId, organizationId: i.organizationId, at: new Date().toISOString(), data }));
+    prisma.investigation
+      .findUniqueOrThrow({ where: { id: investigationId }, select: { organizationId: true } })
+      .then((i) => rt.publisher({ type, investigationId, organizationId: i.organizationId, at: new Date().toISOString(), data }));
 
   return {
     async loadPlan(planId) {
-      const p = await prisma.recoveryPlan.findUniqueOrThrow({ where: { id: planId }, include: { investigation: { select: { incidentId: true } }, service: { select: { name: true, telemetry: true } } } });
+      const p = await prisma.recoveryPlan.findUniqueOrThrow({
+        where: { id: planId },
+        include: { investigation: { select: { incidentId: true } }, service: { select: { name: true, telemetry: true } } },
+      });
       const telemetry = (p.service.telemetry ?? {}) as { prometheusJob?: string };
       return {
         id: p.id,
@@ -76,20 +90,56 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
         await tx.incident.update({ where: { id: plan.incidentId }, data: { status: 'AWAITING_APPROVAL' } });
         return a;
       });
-      await history(plan, 'approval_requested', `Aprovação solicitada para o plano v${plan.version} (risco ${risk.level})`, { approvalId: approval.id, factors: risk.factors });
-      await audit(plan.organizationId, 'approval.requested', 'approval', approval.id, { planId: plan.id, planHash: plan.planHash, risk }, { type: 'AGENT', id: 'recovery_planner' });
+      await history(plan, 'approval_requested', `Aprovação solicitada para o plano v${plan.version} (risco ${risk.level})`, {
+        approvalId: approval.id,
+        factors: risk.factors,
+      });
+      await audit(
+        plan.organizationId,
+        'approval.requested',
+        'approval',
+        approval.id,
+        { planId: plan.id, planHash: plan.planHash, risk },
+        { type: 'AGENT', id: 'recovery_planner' },
+      );
       return { approvalId: approval.id, expiresAt: expiresAt.toISOString() };
     },
 
     async loadExecutionSnapshot(approvalId): Promise<ExecutionSnapshot> {
-      const a = await prisma.approval.findUniqueOrThrow({ where: { id: approvalId }, include: { recoveryPlan: { include: { investigation: { include: { incident: { select: { status: true } } } } } } } });
+      const a = await prisma.approval.findUniqueOrThrow({
+        where: { id: approvalId },
+        include: { recoveryPlan: { include: { investigation: { include: { incident: { select: { status: true } } } } } } },
+      });
       const p = a.recoveryPlan;
       const latest = await prisma.recoveryPlan.aggregate({ where: { investigationId: p.investigationId }, _max: { version: true } });
-      const member = a.decidedById ? await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: a.organizationId, userId: a.decidedById } } }) : null;
+      const member = a.decidedById
+        ? await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: a.organizationId, userId: a.decidedById } } })
+        : null;
       return {
         now: new Date(),
-        approval: { id: a.id, organizationId: a.organizationId, status: a.status, planHash: a.planHash, planVersion: a.planVersion, serviceId: a.serviceId, environment: a.environment, expiresAt: a.expiresAt, decidedById: a.decidedById, operationParams: a.operationParams },
-        plan: { id: p.id, organizationId: p.organizationId, version: p.version, latestVersion: latest._max.version ?? p.version, serviceId: p.serviceId, environment: p.environment, steps: p.steps as unknown as PlanStep[], planHash: p.planHash, status: p.status },
+        approval: {
+          id: a.id,
+          organizationId: a.organizationId,
+          status: a.status,
+          planHash: a.planHash,
+          planVersion: a.planVersion,
+          serviceId: a.serviceId,
+          environment: a.environment,
+          expiresAt: a.expiresAt,
+          decidedById: a.decidedById,
+          operationParams: a.operationParams,
+        },
+        plan: {
+          id: p.id,
+          organizationId: p.organizationId,
+          version: p.version,
+          latestVersion: latest._max.version ?? p.version,
+          serviceId: p.serviceId,
+          environment: p.environment,
+          steps: p.steps as unknown as PlanStep[],
+          planHash: p.planHash,
+          status: p.status,
+        },
         approverRole: (member?.role as Role | undefined) ?? null,
         investigationStatus: p.investigation.status,
         incidentStatus: p.investigation.incident.status,
@@ -132,7 +182,14 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
       try {
         const { envelope } = await hub.call(`recovery__${step.operation}`, { ...step.params, approvalId: ctx.approvalId, planHash: ctx.planHash });
         const ok = envelope.status === 'ok';
-        await audit(ctx.plan.organizationId, 'recovery.step', 'recovery_plan', ctx.plan.id, { operation: step.operation, params: step.params, approvalId: ctx.approvalId, planHash: ctx.planHash, status: envelope.status, message: envelope.message ?? null });
+        await audit(ctx.plan.organizationId, 'recovery.step', 'recovery_plan', ctx.plan.id, {
+          operation: step.operation,
+          params: step.params,
+          approvalId: ctx.approvalId,
+          planHash: ctx.planHash,
+          status: envelope.status,
+          message: envelope.message ?? null,
+        });
         return ok ? { operation: step.operation, ok, result: envelope.data } : { operation: step.operation, ok, error: envelope.message ?? envelope.status };
       } finally {
         await hub.close();
@@ -160,7 +217,13 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
             const { envelope } = await hub.call('observability__query_metrics', { promql });
             const value = (envelope.data as { result?: Array<{ value: number }> } | null)?.result?.[0]?.value ?? null;
             const threshold = c.kind === 'p95_latency_below_ms' ? (c.threshold ?? 1000) / 1000 : (c.threshold ?? 0.02);
-            checks.push({ description: c.description, kind: c.kind, passed: value !== null && Number.isFinite(value) && value < threshold, observed: value, threshold: c.threshold });
+            checks.push({
+              description: c.description,
+              kind: c.kind,
+              passed: value !== null && Number.isFinite(value) && value < threshold,
+              observed: value,
+              threshold: c.threshold,
+            });
           }
           last = { passed: checks.length > 0 && checks.every((c) => c.passed), checks };
           if (last.passed) break;
@@ -173,15 +236,34 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
 
     async finalize(plan, approvalId, outcome) {
       await prisma.$transaction([
-        prisma.recoveryPlan.update({ where: { id: plan.id }, data: { status: outcome.success ? 'EXECUTED' : 'FAILED', executionResult: json({ steps: outcome.steps, verification: outcome.verification }) } }),
+        prisma.recoveryPlan.update({
+          where: { id: plan.id },
+          data: { status: outcome.success ? 'EXECUTED' : 'FAILED', executionResult: json({ steps: outcome.steps, verification: outcome.verification }) },
+        }),
         prisma.approval.update({ where: { id: approvalId }, data: { status: 'EXECUTED', executedAt: new Date() } }),
         prisma.investigation.update({ where: { id: plan.investigationId }, data: { status: 'COMPLETED', completedAt: new Date() } }),
-        prisma.incident.update({ where: { id: plan.incidentId }, data: outcome.success ? { status: 'RESOLVED', resolvedAt: new Date() } : { status: 'INVESTIGATING' } }),
+        prisma.incident.update({
+          where: { id: plan.incidentId },
+          data: outcome.success ? { status: 'RESOLVED', resolvedAt: new Date() } : { status: 'INVESTIGATING' },
+        }),
       ]);
-      await history(plan, outcome.success ? 'recovery_verified' : 'recovery_failed', outcome.success ? 'Recuperação executada e verificada; incidente resolvido' : 'Recuperação executada, mas a verificação não confirmou a resolução', { approvalId, verification: outcome.verification });
-      await audit(plan.organizationId, outcome.success ? 'recovery.succeeded' : 'recovery.failed', 'recovery_plan', plan.id, { approvalId, steps: outcome.steps.map((s) => ({ operation: s.operation, ok: s.ok })), verification: outcome.verification?.passed ?? null });
-      await publish(plan.investigationId, 'investigation.completed', { outcome: outcome.success ? 'resolved' : 'recovery_failed', verification: outcome.verification });
-      if (outcome.success) await rt.onRecovered?.({ organizationId: plan.organizationId, incidentId: plan.incidentId, investigationId: plan.investigationId, planId: plan.id });
+      await history(
+        plan,
+        outcome.success ? 'recovery_verified' : 'recovery_failed',
+        outcome.success ? 'Recuperação executada e verificada; incidente resolvido' : 'Recuperação executada, mas a verificação não confirmou a resolução',
+        { approvalId, verification: outcome.verification },
+      );
+      await audit(plan.organizationId, outcome.success ? 'recovery.succeeded' : 'recovery.failed', 'recovery_plan', plan.id, {
+        approvalId,
+        steps: outcome.steps.map((s) => ({ operation: s.operation, ok: s.ok })),
+        verification: outcome.verification?.passed ?? null,
+      });
+      await publish(plan.investigationId, 'investigation.completed', {
+        outcome: outcome.success ? 'resolved' : 'recovery_failed',
+        verification: outcome.verification,
+      });
+      if (outcome.success)
+        await rt.onRecovered?.({ organizationId: plan.organizationId, incidentId: plan.incidentId, investigationId: plan.investigationId, planId: plan.id });
     },
 
     publish,

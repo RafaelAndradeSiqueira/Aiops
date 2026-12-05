@@ -31,14 +31,8 @@ export const AGENT_TOOL_ALLOWLIST: Record<InvestigatorAgentName, readonly string
     qualifiedToolName('sentry', 'get_issue_events'),
   ],
   metrics_analyst: MCP_TOOLS.observability.map((t) => qualifiedToolName('observability', t)),
-  deployment_analyst: [
-    ...MCP_TOOLS.deployment.map((t) => qualifiedToolName('deployment', t)),
-    ...MCP_TOOLS.github.map((t) => qualifiedToolName('github', t)),
-  ],
-  database_analyst: [
-    ...MCP_TOOLS.database.map((t) => qualifiedToolName('database', t)),
-    qualifiedToolName('observability', 'query_metrics'),
-  ],
+  deployment_analyst: [...MCP_TOOLS.deployment.map((t) => qualifiedToolName('deployment', t)), ...MCP_TOOLS.github.map((t) => qualifiedToolName('github', t))],
+  database_analyst: [...MCP_TOOLS.database.map((t) => qualifiedToolName('database', t)), qualifiedToolName('observability', 'query_metrics')],
 };
 
 /** Envelope padrão de saída de todas as ferramentas MCP. */
@@ -67,7 +61,11 @@ export function isAllowedHealthUrl(raw: string, allowedHosts: readonly string[])
   return allowedHosts.map((h) => h.trim().toLowerCase()).includes(u.hostname.toLowerCase());
 }
 
-export const healthAllowedHosts = (env: string | undefined) => (env ?? 'localhost,127.0.0.1').split(',').map((h) => h.trim()).filter(Boolean);
+export const healthAllowedHosts = (env: string | undefined) =>
+  (env ?? 'localhost,127.0.0.1')
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean);
 
 /**
  * Allowlist de egress para integrações (Prometheus, Loki, GitHub, Sentry, Postgres...).
@@ -75,7 +73,10 @@ export const healthAllowedHosts = (env: string | undefined) => (env ?? 'localhos
  * Evita que um ADMIN aponte integrações (e os tokens delas) para hosts arbitrários (SSRF).
  */
 export const integrationAllowedHosts = (env: string | undefined) =>
-  (env ?? 'localhost,127.0.0.1,api.github.com,sentry.io,.sentry.io').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
+  (env ?? 'localhost,127.0.0.1,api.github.com,sentry.io,.sentry.io')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
 
 export function isAllowedEgressHost(hostname: string, allowedHosts: readonly string[]): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');

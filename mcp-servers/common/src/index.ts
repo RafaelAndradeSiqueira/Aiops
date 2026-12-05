@@ -165,7 +165,12 @@ export async function httpJson<T = unknown>(
 export function allowedServices(): Set<string> | null {
   const raw = process.env.ALLOWED_SERVICES;
   if (!raw) return null;
-  return new Set(raw.split(',').map((s) => s.trim()).filter(Boolean));
+  return new Set(
+    raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
 }
 
 export function assertServiceAllowed(service: string) {

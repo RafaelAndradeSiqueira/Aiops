@@ -40,30 +40,26 @@ export const recoveryOperationSchema = z.discriminatedUnion('operation', [
 export type RecoveryOperation = z.infer<typeof recoveryOperationSchema>;
 export type RecoveryOperationName = RecoveryOperation['operation'];
 
-export const RECOVERY_OPERATIONS: Record<RecoveryOperationName, { description: string; risk: 'low' | 'medium' | 'high' }> =
-  {
-    disable_feature_flag: {
-      description: 'Desativa uma feature flag / cenário controlado do serviço do laboratório.',
-      risk: 'low',
-    },
-    rollback_deployment: {
-      description: 'Reverte o serviço para uma versão anterior registrada no histórico de deployments.',
-      risk: 'medium',
-    },
-    reset_connection_pool: {
-      description: 'Recria o pool de conexões do serviço, liberando conexões presas.',
-      risk: 'medium',
-    },
-    cancel_blocking_queries: {
-      description: 'Cancela (pg_cancel_backend) consultas do próprio serviço que estão bloqueando outras há mais de N segundos.',
-      risk: 'high',
-    },
-  };
+export const RECOVERY_OPERATIONS: Record<RecoveryOperationName, { description: string; risk: 'low' | 'medium' | 'high' }> = {
+  disable_feature_flag: {
+    description: 'Desativa uma feature flag / cenário controlado do serviço do laboratório.',
+    risk: 'low',
+  },
+  rollback_deployment: {
+    description: 'Reverte o serviço para uma versão anterior registrada no histórico de deployments.',
+    risk: 'medium',
+  },
+  reset_connection_pool: {
+    description: 'Recria o pool de conexões do serviço, liberando conexões presas.',
+    risk: 'medium',
+  },
+  cancel_blocking_queries: {
+    description: 'Cancela (pg_cancel_backend) consultas do próprio serviço que estão bloqueando outras há mais de N segundos.',
+    risk: 'high',
+  },
+};
 
-export const recoveryStepSchema = z.intersection(
-  recoveryOperationSchema,
-  z.object({ rationale: z.string().min(5).max(1000) }),
-);
+export const recoveryStepSchema = z.intersection(recoveryOperationSchema, z.object({ rationale: z.string().min(5).max(1000) }));
 export type RecoveryStep = z.infer<typeof recoveryStepSchema>;
 
 export const verificationCheckSchema = z.object({

@@ -42,9 +42,13 @@ export class AccessGuard implements CanActivate {
     if (this.meta<boolean>(NO_TENANT, ctx)) return true;
 
     const orgHeader = req.headers['x-organization-id'];
-    const orgId = (Array.isArray(orgHeader) ? orgHeader[0] : orgHeader) ?? (this.meta<boolean>(QUERY_TOKEN, ctx) && typeof req.query.org === 'string' ? req.query.org : undefined);
+    const orgId =
+      (Array.isArray(orgHeader) ? orgHeader[0] : orgHeader) ??
+      (this.meta<boolean>(QUERY_TOKEN, ctx) && typeof req.query.org === 'string' ? req.query.org : undefined);
     if (!orgId || !UUID.test(orgId)) throw new ForbiddenException('Cabeçalho X-Organization-Id ausente ou inválido');
-    const membership = await this.prisma.client.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: orgId, userId: payload.sub } } });
+    const membership = await this.prisma.client.organizationMember.findUnique({
+      where: { organizationId_userId: { organizationId: orgId, userId: payload.sub } },
+    });
     // Mesmo erro para "organização inexistente" e "sem acesso": não revela a existência de outras organizações.
     if (!membership) throw new ForbiddenException('Sem acesso a esta organização');
     req.ctx = { userId: payload.sub, email: payload.email, organizationId: orgId, role: membership.role as Role, ip: req.ip };

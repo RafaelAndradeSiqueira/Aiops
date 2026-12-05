@@ -7,7 +7,10 @@ import { defineTool, httpJson, McpServer, NotConfiguredError, z } from '@aiops/m
 export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJson: typeof httpJson = httpJson): McpServer {
   const server = new McpServer({ name: 'aiops-github', version: '0.1.0' });
   const api = (env.GITHUB_API_URL ?? 'https://api.github.com').replace(/\/$/, '');
-  const repoArg = z.string().regex(/^[\w.-]+\/[\w.-]+$/).optional();
+  const repoArg = z
+    .string()
+    .regex(/^[\w.-]+\/[\w.-]+$/)
+    .optional();
   const cfg = (repo?: string) => {
     if (!env.GITHUB_TOKEN) throw new NotConfiguredError('Integração GitHub não configurada (GITHUB_TOKEN ausente)');
     const r = repo ?? env.GITHUB_REPO;
@@ -33,7 +36,13 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         provider: 'github',
         resource: `commits:${c.repo}`,
         sourceReference: `https://github.com/${c.repo}/commits`,
-        data: rows.map((r) => ({ sha: r.sha.slice(0, 12), author: r.commit.author.name, date: r.commit.author.date, message: r.commit.message.split('\n')[0]?.slice(0, 200), url: r.html_url })),
+        data: rows.map((r) => ({
+          sha: r.sha.slice(0, 12),
+          author: r.commit.author.name,
+          date: r.commit.author.date,
+          message: r.commit.message.split('\n')[0]?.slice(0, 200),
+          url: r.html_url,
+        })),
       };
     },
   });
@@ -45,15 +54,23 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     input: { repo: repoArg, sha: z.string().regex(/^[0-9a-f]{7,40}$/i) },
     handler: async ({ repo, sha }) => {
       const c = cfg(repo);
-      const r = await fetchJson<{ sha: string; html_url: string; commit: { message: string }; stats: unknown; files: Array<{ filename: string; status: string; additions: number; deletions: number; patch?: string }> }>(
-        `${api}/repos/${c.repo}/commits/${sha}`,
-        { headers: c.headers },
-      );
+      const r = await fetchJson<{
+        sha: string;
+        html_url: string;
+        commit: { message: string };
+        stats: unknown;
+        files: Array<{ filename: string; status: string; additions: number; deletions: number; patch?: string }>;
+      }>(`${api}/repos/${c.repo}/commits/${sha}`, { headers: c.headers });
       return {
         provider: 'github',
         resource: `commit:${sha}`,
         sourceReference: r.html_url,
-        data: { sha: r.sha, message: r.commit.message.slice(0, 500), stats: r.stats, files: r.files.slice(0, 30).map((f) => ({ ...f, patch: f.patch?.slice(0, 800) })) },
+        data: {
+          sha: r.sha,
+          message: r.commit.message.slice(0, 500),
+          stats: r.stats,
+          files: r.files.slice(0, 30).map((f) => ({ ...f, patch: f.patch?.slice(0, 800) })),
+        },
       };
     },
   });
@@ -69,7 +86,10 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         `${api}/repos/${c.repo}/pulls/${number}`,
         { headers: c.headers },
       );
-      const files = await fetchJson<Array<{ filename: string; additions: number; deletions: number }>>(`${api}/repos/${c.repo}/pulls/${number}/files?per_page=50`, { headers: c.headers });
+      const files = await fetchJson<Array<{ filename: string; additions: number; deletions: number }>>(
+        `${api}/repos/${c.repo}/pulls/${number}/files?per_page=50`,
+        { headers: c.headers },
+      );
       return {
         provider: 'github',
         resource: `pr:${number}`,
@@ -96,7 +116,14 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         provider: 'github',
         resource: `deployments:${c.repo}`,
         sourceReference: `https://github.com/${c.repo}/deployments`,
-        data: rows.map((d) => ({ id: d.id, sha: d.sha.slice(0, 12), ref: d.ref, environment: d.environment, createdAt: d.created_at, creator: d.creator?.login ?? null })),
+        data: rows.map((d) => ({
+          id: d.id,
+          sha: d.sha.slice(0, 12),
+          ref: d.ref,
+          environment: d.environment,
+          createdAt: d.created_at,
+          creator: d.creator?.login ?? null,
+        })),
       };
     },
   });

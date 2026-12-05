@@ -60,9 +60,7 @@ export class Budget {
   inputTokens = 0;
   outputTokens = 0;
 
-  constructor(
-    readonly limits: { maxLlmCalls: number; maxTokens: number; pricePerMTokIn?: number; pricePerMTokOut?: number },
-  ) {}
+  constructor(readonly limits: { maxLlmCalls: number; maxTokens: number; pricePerMTokIn?: number; pricePerMTokOut?: number }) {}
 
   get totalTokens() {
     return this.inputTokens + this.outputTokens;

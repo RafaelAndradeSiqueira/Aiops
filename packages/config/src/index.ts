@@ -40,9 +40,7 @@ export const redisEnvSchema = z.object({
 export const securityEnvSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET deve ter ao menos 32 caracteres'),
   JWT_EXPIRES_IN: z.string().default('8h'),
-  ENCRYPTION_KEY: z
-    .string()
-    .refine((v) => Buffer.from(v, 'base64').length === 32, 'ENCRYPTION_KEY deve ser 32 bytes em base64'),
+  ENCRYPTION_KEY: z.string().refine((v) => Buffer.from(v, 'base64').length === 32, 'ENCRYPTION_KEY deve ser 32 bytes em base64'),
 });
 
 export const llmEnvSchema = z

@@ -56,9 +56,7 @@ export class ShopService {
 
   async checkout(customerId: number) {
     const skus = this.flags.isOn('http-500') ? ['SKU-2', 'SKU-13'] : ['SKU-2', 'SKU-7'];
-    const { rows } = await this.db.query<Product>('products_by_sku', 'SELECT * FROM lab_products WHERE sku = ANY($1)', [
-      skus,
-    ]);
+    const { rows } = await this.db.query<Product>('products_by_sku', 'SELECT * FROM lab_products WHERE sku = ANY($1)', [skus]);
     const total = rows.reduce((sum, p) => sum + this.priceOf(p), 0);
     return { customerId, items: rows.length, total };
   }
@@ -166,10 +164,7 @@ export class ShopService {
   async transferStock(direction: 'forward' | 'backward') {
     if (this.flags.isOn('deadlock')) {
       // O job de rebalanceamento de estoque roda em paralelo, travando as linhas na ordem inversa.
-      const [main] = await Promise.allSettled([
-        this.runTransfer(direction),
-        this.runTransfer(direction === 'forward' ? 'backward' : 'forward'),
-      ]);
+      const [main] = await Promise.allSettled([this.runTransfer(direction), this.runTransfer(direction === 'forward' ? 'backward' : 'forward')]);
       if (main.status === 'rejected') throw main.reason;
       return main.value;
     }

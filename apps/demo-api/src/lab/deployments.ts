@@ -32,10 +32,7 @@ export class Deployments {
   constructor(private readonly db: Database) {}
 
   async load(): Promise<void> {
-    const { rows } = await this.db.query<DeploymentRow>(
-      'deployments',
-      'SELECT * FROM lab_deployments WHERE active ORDER BY deployed_at DESC LIMIT 1',
-    );
+    const { rows } = await this.db.query<DeploymentRow>('deployments', 'SELECT * FROM lab_deployments WHERE active ORDER BY deployed_at DESC LIMIT 1');
     this.setActive(rows[0]?.version ?? 'unknown', rows[0]?.commit_sha ?? 'unknown');
   }
 
@@ -51,18 +48,14 @@ export class Deployments {
   }
 
   async list(limit = 20): Promise<DeploymentRow[]> {
-    const { rows } = await this.db.query<DeploymentRow>(
-      'deployments',
-      'SELECT * FROM lab_deployments ORDER BY deployed_at DESC LIMIT $1',
-      [Math.min(Math.max(limit, 1), 100)],
-    );
+    const { rows } = await this.db.query<DeploymentRow>('deployments', 'SELECT * FROM lab_deployments ORDER BY deployed_at DESC LIMIT $1', [
+      Math.min(Math.max(limit, 1), 100),
+    ]);
     return rows;
   }
 
   async get(version: string): Promise<DeploymentRow | undefined> {
-    const { rows } = await this.db.query<DeploymentRow>('deployments', 'SELECT * FROM lab_deployments WHERE version = $1', [
-      version,
-    ]);
+    const { rows } = await this.db.query<DeploymentRow>('deployments', 'SELECT * FROM lab_deployments WHERE version = $1', [version]);
     return rows[0];
   }
 

@@ -56,7 +56,12 @@ export class OpenRouterEmbedding implements EmbeddingProvider {
   }
 }
 
-export function createEmbeddingProvider(env: { EMBEDDINGS_PROVIDER: string; EMBEDDINGS_MODEL: string; OPENROUTER_API_KEY?: string | undefined; OPENROUTER_BASE_URL: string }): EmbeddingProvider {
+export function createEmbeddingProvider(env: {
+  EMBEDDINGS_PROVIDER: string;
+  EMBEDDINGS_MODEL: string;
+  OPENROUTER_API_KEY?: string | undefined;
+  OPENROUTER_BASE_URL: string;
+}): EmbeddingProvider {
   if (env.EMBEDDINGS_PROVIDER === 'openrouter') {
     if (!env.OPENROUTER_API_KEY) throw new Error('EMBEDDINGS_PROVIDER=openrouter requer OPENROUTER_API_KEY');
     return new OpenRouterEmbedding(env.EMBEDDINGS_MODEL, env.OPENROUTER_API_KEY, env.OPENROUTER_BASE_URL);

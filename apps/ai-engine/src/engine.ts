@@ -42,12 +42,27 @@ export class InvestigationEngine {
 
   private async integrations(organizationId: string): Promise<ResolvedIntegration[]> {
     const rows = await this.o.prisma.integration.findMany({ where: { organizationId } });
-    return rows.map((r) => ({ id: r.id, provider: r.provider, config: (r.config ?? {}) as Record<string, unknown>, secrets: decryptJson(r.secretsEncrypted, this.o.encryptionKey) }));
+    return rows.map((r) => ({
+      id: r.id,
+      provider: r.provider,
+      config: (r.config ?? {}) as Record<string, unknown>,
+      secrets: decryptJson(r.secretsEncrypted, this.o.encryptionKey),
+    }));
   }
 
   private async serviceLabels(organizationId: string): Promise<string[]> {
     const services = await this.o.prisma.service.findMany({ where: { organizationId }, select: { name: true, telemetry: true } });
-    return [...new Set(services.flatMap((s) => [s.name, (s.telemetry as { prometheusJob?: string; lokiService?: string }).prometheusJob, (s.telemetry as { lokiService?: string }).lokiService].filter((v): v is string => Boolean(v))))];
+    return [
+      ...new Set(
+        services.flatMap((s) =>
+          [
+            s.name,
+            (s.telemetry as { prometheusJob?: string; lokiService?: string }).prometheusJob,
+            (s.telemetry as { lokiService?: string }).lokiService,
+          ].filter((v): v is string => Boolean(v)),
+        ),
+      ),
+    ];
   }
 
   private approvalGraph() {
@@ -93,7 +108,8 @@ export class InvestigationEngine {
     const graph = this.approvalGraph();
     const config = { configurable: { thread_id: approvalThreadId(planId) } };
     const state = await graph.getState(config);
-    if (!state.next.includes('wait_decision')) throw new Error(`Grafo de aprovação do plano ${planId} não está aguardando decisão (next=${state.next.join(',') || 'fim'})`);
+    if (!state.next.includes('wait_decision'))
+      throw new Error(`Grafo de aprovação do plano ${planId} não está aguardando decisão (next=${state.next.join(',') || 'fim'})`);
     const out = await graph.invoke(new Command({ resume: decision }), config);
     return { outcome: out.outcome, reason: out.reason };
   }
@@ -110,11 +126,19 @@ export class InvestigationEngine {
     const { incident } = inv;
     const integrations = await this.integrations(inv.organizationId);
     const repo = new PrismaEngineRepository(prisma, inv.organizationId, incident.id, this.o.publisher);
-    const budget = new Budget({ maxLlmCalls: this.o.llmEnv.INVESTIGATION_MAX_LLM_CALLS, maxTokens: this.o.llmEnv.INVESTIGATION_MAX_TOKENS, pricePerMTokIn: this.o.pricePerMTok?.input, pricePerMTokOut: this.o.pricePerMTok?.output });
+    const budget = new Budget({
+      maxLlmCalls: this.o.llmEnv.INVESTIGATION_MAX_LLM_CALLS,
+      maxTokens: this.o.llmEnv.INVESTIGATION_MAX_TOKENS,
+      pricePerMTokIn: this.o.pricePerMTok?.input,
+      pricePerMTokOut: this.o.pricePerMTok?.output,
+    });
     const base = this.o.llmClient ?? createLlmClient(this.o.llmEnv);
     const llm = withBudget(base, budget);
     await prisma.$transaction([
-      prisma.investigation.update({ where: { id: inv.id }, data: { status: 'RUNNING', startedAt: inv.startedAt ?? new Date(), llmMode: llm.mode, model: llm.model } }),
+      prisma.investigation.update({
+        where: { id: inv.id },
+        data: { status: 'RUNNING', startedAt: inv.startedAt ?? new Date(), llmMode: llm.mode, model: llm.model },
+      }),
       prisma.incident.update({ where: { id: incident.id }, data: { status: 'INVESTIGATING' } }),
     ]);
 
@@ -122,7 +146,13 @@ export class InvestigationEngine {
     const serviceLabel = (telemetry.prometheusJob as string | undefined) ?? incident.service.name;
     let similar: IncidentContext['similarIncidents'] = [];
     try {
-      similar = await recallSimilarIncidents(prisma, this.o.embeddings, inv.organizationId, { id: incident.id, serviceName: incident.service.name, environment: incident.environment, title: incident.title, description: incident.description });
+      similar = await recallSimilarIncidents(prisma, this.o.embeddings, inv.organizationId, {
+        id: incident.id,
+        serviceName: incident.service.name,
+        environment: incident.environment,
+        title: incident.title,
+        description: incident.description,
+      });
     } catch {
       similar = [];
     }
@@ -163,7 +193,11 @@ export class InvestigationEngine {
       const existing = await graph.getState(config);
       // Retomada após falha do worker: continua do último checkpoint em vez de recomeçar.
       const finished = existing.next.length === 0 && existing.values?.outcome;
-      const out = finished ? existing.values : existing.next.length > 0 ? await graph.invoke(null, config) : await graph.invoke({ investigationId: inv.id, incident: context }, config);
+      const out = finished
+        ? existing.values
+        : existing.next.length > 0
+          ? await graph.invoke(null, config)
+          : await graph.invoke({ investigationId: inv.id, incident: context }, config);
       if (out.outcome === 'awaiting_approval' && out.recoveryPlan) {
         await this.ensureApproval(out.recoveryPlan as PlanRef);
       } else {
@@ -177,11 +211,24 @@ export class InvestigationEngine {
     } catch (err) {
       const message = (err as Error).message.slice(0, 1000);
       if (!finalAttempt) {
-        await prisma.investigation.update({ where: { id: inv.id }, data: { status: 'QUEUED', error: `Tentativa falhou (será retomada do checkpoint): ${message}` } });
+        await prisma.investigation.update({
+          where: { id: inv.id },
+          data: { status: 'QUEUED', error: `Tentativa falhou (será retomada do checkpoint): ${message}` },
+        });
         await repo.publish(inv.id, 'investigation.retrying', { error: message });
         throw err;
       }
-      await prisma.investigation.update({ where: { id: inv.id }, data: { status: 'FAILED', error: message, completedAt: new Date(), llmCalls: budget.llmCalls, totalTokens: budget.totalTokens, toolCalls: budget.toolCalls } });
+      await prisma.investigation.update({
+        where: { id: inv.id },
+        data: {
+          status: 'FAILED',
+          error: message,
+          completedAt: new Date(),
+          llmCalls: budget.llmCalls,
+          totalTokens: budget.totalTokens,
+          toolCalls: budget.toolCalls,
+        },
+      });
       await prisma.incident.update({ where: { id: incident.id }, data: { status: 'OPEN' } });
       await repo.publish(inv.id, 'investigation.failed', { error: message });
       throw err;

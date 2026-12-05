@@ -6,7 +6,7 @@ scrape_configs:
   - job_name: demo-api
     metrics_path: /metrics
     static_configs:
-      - targets: ["host.docker.internal:4000"]
+      - targets: ['host.docker.internal:4000']
         labels:
           service: demo-api
           environment: lab
@@ -14,11 +14,11 @@ scrape_configs:
   - job_name: aiops-api
     metrics_path: /metrics
     static_configs:
-      - targets: ["host.docker.internal:3000"]
+      - targets: ['host.docker.internal:3000']
         labels:
           service: aiops-api
           environment: local
 
   - job_name: prometheus
     static_configs:
-      - targets: ["localhost:9090"]
+      - targets: ['localhost:9090']

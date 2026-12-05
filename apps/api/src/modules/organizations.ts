@@ -26,12 +26,19 @@ export class OrganizationsController {
 
   @Get()
   get(@Ctx() ctx: RequestContext) {
-    return this.prisma.client.organization.findUniqueOrThrow({ where: { id: ctx.organizationId }, select: { id: true, name: true, slug: true, dataRetentionDays: true, createdAt: true } });
+    return this.prisma.client.organization.findUniqueOrThrow({
+      where: { id: ctx.organizationId },
+      select: { id: true, name: true, slug: true, dataRetentionDays: true, createdAt: true },
+    });
   }
 
   @Get('members')
   members(@Ctx() ctx: RequestContext) {
-    return this.prisma.client.organizationMember.findMany({ where: { organizationId: ctx.organizationId }, select: { id: true, role: true, createdAt: true, user: { select: { id: true, email: true, name: true } } }, orderBy: { createdAt: 'asc' } });
+    return this.prisma.client.organizationMember.findMany({
+      where: { organizationId: ctx.organizationId },
+      select: { id: true, role: true, createdAt: true, user: { select: { id: true, email: true, name: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
   }
 
   @Post('members')
@@ -50,7 +57,8 @@ export class OrganizationsController {
   async update(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMemberDto) {
     const m = await this.prisma.client.organizationMember.findFirst({ where: { id, organizationId: ctx.organizationId } });
     if (!m) throw new NotFoundException('Membro não encontrado');
-    if (ROLE_RANK[dto.role] > ROLE_RANK[ctx.role] || ROLE_RANK[m.role as Role] > ROLE_RANK[ctx.role]) throw new ForbiddenException('Hierarquia de papéis não permite esta alteração');
+    if (ROLE_RANK[dto.role] > ROLE_RANK[ctx.role] || ROLE_RANK[m.role as Role] > ROLE_RANK[ctx.role])
+      throw new ForbiddenException('Hierarquia de papéis não permite esta alteração');
     if (m.role === 'OWNER' && dto.role !== 'OWNER') {
       const owners = await this.prisma.client.organizationMember.count({ where: { organizationId: ctx.organizationId, role: 'OWNER' } });
       if (owners <= 1) throw new ForbiddenException('A organização precisa de ao menos um OWNER');

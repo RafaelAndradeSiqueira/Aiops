@@ -24,7 +24,10 @@ export class PrismaEngineRepository implements EngineRepository {
     return row.id;
   }
 
-  async agentFinished(id: string, i: { status: 'COMPLETED' | 'PARTIAL' | 'FAILED'; result?: AgentResult; toolCalls: ToolCallLog[]; tokens: number; error?: string }) {
+  async agentFinished(
+    id: string,
+    i: { status: 'COMPLETED' | 'PARTIAL' | 'FAILED'; result?: AgentResult; toolCalls: ToolCallLog[]; tokens: number; error?: string },
+  ) {
     await this.prisma.agentExecution.update({
       where: { id },
       data: {
@@ -89,7 +92,11 @@ export class PrismaEngineRepository implements EngineRepository {
 
   async saveDiagnosis(investigationId: string, diagnosis: Diagnosis | null, summary: string) {
     await this.prisma.investigation.update({ where: { id: investigationId }, data: { diagnosis: diagnosis ? json(diagnosis) : Prisma.DbNull, summary } });
-    await this.history(diagnosis?.conclusive ? 'diagnosis' : 'investigation_inconclusive', diagnosis?.conclusive ? `Causa raiz mais provável: ${diagnosis.title}` : summary, { investigationId, confidence: diagnosis?.confidence ?? null });
+    await this.history(
+      diagnosis?.conclusive ? 'diagnosis' : 'investigation_inconclusive',
+      diagnosis?.conclusive ? `Causa raiz mais provável: ${diagnosis.title}` : summary,
+      { investigationId, confidence: diagnosis?.confidence ?? null },
+    );
   }
 
   async createRecoveryPlan(i: { investigationId: string; draft: RecoveryPlanDraft }) {
@@ -97,7 +104,11 @@ export class PrismaEngineRepository implements EngineRepository {
     return this.prisma.$transaction(async (tx) => {
       const last = await tx.recoveryPlan.findFirst({ where: { investigationId: i.investigationId }, orderBy: { version: 'desc' } });
       const version = (last?.version ?? 0) + 1;
-      if (last) await tx.recoveryPlan.updateMany({ where: { investigationId: i.investigationId, status: { in: ['DRAFT', 'PENDING_APPROVAL'] } }, data: { status: 'SUPERSEDED' } });
+      if (last)
+        await tx.recoveryPlan.updateMany({
+          where: { investigationId: i.investigationId, status: { in: ['DRAFT', 'PENDING_APPROVAL'] } },
+          data: { status: 'SUPERSEDED' },
+        });
       const steps = i.draft.steps.map((s) => ({ operation: s.operation, params: s.params, rationale: s.rationale }));
       const created = await tx.recoveryPlan.create({
         data: {
@@ -117,7 +128,14 @@ export class PrismaEngineRepository implements EngineRepository {
           planHash: 'pending',
         },
       });
-      const planHash = computePlanHash({ organizationId: this.organizationId, serviceId: incident.serviceId, environment: incident.environment, planId: created.id, planVersion: version, steps: operationParamsOf(steps) as never });
+      const planHash = computePlanHash({
+        organizationId: this.organizationId,
+        serviceId: incident.serviceId,
+        environment: incident.environment,
+        planId: created.id,
+        planVersion: version,
+        steps: operationParamsOf(steps) as never,
+      });
       await tx.recoveryPlan.update({ where: { id: created.id }, data: { planHash } });
       return { planId: created.id, version, planHash, serviceId: incident.serviceId, environment: incident.environment };
     });
@@ -126,7 +144,13 @@ export class PrismaEngineRepository implements EngineRepository {
   async updateUsage(investigationId: string, u: { llmCalls: number; toolCalls: number; totalTokens: number; costUsd: number | null; iterations: number }) {
     await this.prisma.investigation.update({
       where: { id: investigationId },
-      data: { llmCalls: u.llmCalls, toolCalls: u.toolCalls, totalTokens: u.totalTokens, iterations: u.iterations, ...(u.costUsd !== null ? { costUsd: u.costUsd } : {}) },
+      data: {
+        llmCalls: u.llmCalls,
+        toolCalls: u.toolCalls,
+        totalTokens: u.totalTokens,
+        iterations: u.iterations,
+        ...(u.costUsd !== null ? { costUsd: u.costUsd } : {}),
+      },
     });
   }
 
@@ -135,6 +159,15 @@ export class PrismaEngineRepository implements EngineRepository {
   }
 
   async history(eventType: string, message: string, data: Record<string, unknown> = {}, actorUserId?: string) {
-    await this.prisma.incidentHistory.create({ data: { organizationId: this.organizationId, incidentId: this.incidentId, eventType, message: message.slice(0, 1000), data: json(data), actorUserId: actorUserId ?? null } });
+    await this.prisma.incidentHistory.create({
+      data: {
+        organizationId: this.organizationId,
+        incidentId: this.incidentId,
+        eventType,
+        message: message.slice(0, 1000),
+        data: json(data),
+        actorUserId: actorUserId ?? null,
+      },
+    });
   }
 }

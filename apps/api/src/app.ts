@@ -10,7 +10,11 @@ import { httpDuration, httpRequests } from './modules/health.js';
 
 export async function createApp() {
   const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
-  app.enableCors({ origin: env.WEB_ORIGIN.split(',').map((s) => s.trim()), credentials: false, allowedHeaders: ['authorization', 'content-type', 'x-organization-id'] });
+  app.enableCors({
+    origin: env.WEB_ORIGIN.split(',').map((s) => s.trim()),
+    credentials: false,
+    allowedHeaders: ['authorization', 'content-type', 'x-organization-id'],
+  });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.use((req: Request, res: Response, next: NextFunction) => {
     const end = httpDuration.startTimer();

@@ -17,5 +17,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests"
   },
-  "dependencies": { "zod": "^4.6.7", "dotenv": "^18.0.10" }
+  "dependencies": {
+    "zod": "^4.6.7",
+    "dotenv": "^18.0.10"
+  }
 }

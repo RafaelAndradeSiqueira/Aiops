@@ -42,7 +42,8 @@ function pick(provider: IntegrationProvider, kind: 'config' | 'secrets', input?:
   for (const [k, v] of Object.entries(input)) {
     if (!allowed.includes(k)) throw new BadRequestException(`Campo ${kind}.${k} não suportado para ${provider}`);
     if (typeof v !== 'string' || v.length > 2000) throw new BadRequestException(`Valor inválido em ${kind}.${k}`);
-    if (k.toLowerCase().includes('url') && !isAllowedIntegrationUrl(v, allowedHosts())) throw new BadRequestException(`${k} deve ser uma URL http(s) para um host em INTEGRATION_ALLOWED_HOSTS`);
+    if (k.toLowerCase().includes('url') && !isAllowedIntegrationUrl(v, allowedHosts()))
+      throw new BadRequestException(`${k} deve ser uma URL http(s) para um host em INTEGRATION_ALLOWED_HOSTS`);
     if (k === 'connectionString') {
       const check = validatePostgresConnectionString(v, allowedHosts());
       if (!check.ok) throw new BadRequestException(`connectionString rejeitada: ${check.reason}`);
@@ -52,14 +53,40 @@ function pick(provider: IntegrationProvider, kind: 'config' | 'secrets', input?:
   return out;
 }
 
-type Row = { id: string; provider: IntegrationProvider; name: string; config: unknown; secretsEncrypted: string | null; status: string; statusMessage: string | null; lastCheckedAt: Date | null; projectId: string | null; createdAt: Date };
+type Row = {
+  id: string;
+  provider: IntegrationProvider;
+  name: string;
+  config: unknown;
+  secretsEncrypted: string | null;
+  status: string;
+  statusMessage: string | null;
+  lastCheckedAt: Date | null;
+  projectId: string | null;
+  createdAt: Date;
+};
 /** Nunca retorna segredos: apenas quais chaves estão configuradas. */
 function view(r: Row) {
   const secretKeys = r.secretsEncrypted ? Object.keys(decryptJson(r.secretsEncrypted, env.ENCRYPTION_KEY)) : [];
-  return { id: r.id, provider: r.provider, name: r.name, projectId: r.projectId, config: r.config, configuredSecrets: secretKeys, status: r.status, statusMessage: r.statusMessage, lastCheckedAt: r.lastCheckedAt, createdAt: r.createdAt };
+  return {
+    id: r.id,
+    provider: r.provider,
+    name: r.name,
+    projectId: r.projectId,
+    config: r.config,
+    configuredSecrets: secretKeys,
+    status: r.status,
+    statusMessage: r.statusMessage,
+    lastCheckedAt: r.lastCheckedAt,
+    createdAt: r.createdAt,
+  };
 }
 
-async function probe(provider: IntegrationProvider, config: Record<string, string>, secrets: Record<string, string>): Promise<{ ok: boolean; message: string }> {
+async function probe(
+  provider: IntegrationProvider,
+  config: Record<string, string>,
+  secrets: Record<string, string>,
+): Promise<{ ok: boolean; message: string }> {
   const get = async (url: string, headers: Record<string, string> = {}) => {
     if (!isAllowedIntegrationUrl(url, allowedHosts())) return { ok: false, message: 'host fora de INTEGRATION_ALLOWED_HOSTS' };
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(5000), redirect: 'manual' });
@@ -68,16 +95,22 @@ async function probe(provider: IntegrationProvider, config: Record<string, strin
   try {
     switch (provider) {
       case 'PROMETHEUS':
-        return config.url ? await get(`${config.url}/-/ready`, secrets.token ? { authorization: `Bearer ${secrets.token}` } : {}) : { ok: false, message: 'url ausente' };
+        return config.url
+          ? await get(`${config.url}/-/ready`, secrets.token ? { authorization: `Bearer ${secrets.token}` } : {})
+          : { ok: false, message: 'url ausente' };
       case 'LOKI':
         return config.url ? await get(`${config.url}/ready`) : { ok: false, message: 'url ausente' };
       case 'LAB_DEPLOYMENTS':
       case 'LAB_RECOVERY':
         return config.url ? await get(`${config.url}/health`) : { ok: false, message: 'url ausente' };
       case 'GITHUB':
-        return secrets.token ? await get(`${config.apiUrl ?? 'https://api.github.com'}/user`, { authorization: `Bearer ${secrets.token}`, 'user-agent': 'aiops-commander' }) : { ok: false, message: 'token ausente' };
+        return secrets.token
+          ? await get(`${config.apiUrl ?? 'https://api.github.com'}/user`, { authorization: `Bearer ${secrets.token}`, 'user-agent': 'aiops-commander' })
+          : { ok: false, message: 'token ausente' };
       case 'SENTRY':
-        return secrets.token ? await get(`${config.baseUrl ?? 'https://sentry.io'}/api/0/`, { authorization: `Bearer ${secrets.token}` }) : { ok: false, message: 'token ausente' };
+        return secrets.token
+          ? await get(`${config.baseUrl ?? 'https://sentry.io'}/api/0/`, { authorization: `Bearer ${secrets.token}` })
+          : { ok: false, message: 'token ausente' };
       case 'POSTGRES': {
         if (!secrets.connectionString) return { ok: false, message: 'connectionString ausente' };
         const check = validatePostgresConnectionString(secrets.connectionString, allowedHosts());
@@ -90,13 +123,25 @@ async function probe(provider: IntegrationProvider, config: Record<string, strin
         } finally {
           await client.end().catch(() => undefined);
         }
-        return r.rows[0]?.ro === 'on' ? { ok: true, message: 'conectado (somente leitura)' } : { ok: false, message: 'role NÃO é somente leitura — configure default_transaction_read_only' };
+        return r.rows[0]?.ro === 'on'
+          ? { ok: true, message: 'conectado (somente leitura)' }
+          : { ok: false, message: 'role NÃO é somente leitura — configure default_transaction_read_only' };
       }
     }
   } catch (err) {
     // Mensagem genérica: erros brutos de rede/driver podem revelar topologia interna.
     const code = (err as { code?: string }).code;
-    return { ok: false, message: code === '28P01' ? 'falha de autenticação' : code === 'ECONNREFUSED' ? 'conexão recusada' : (err as Error).name === 'TimeoutError' ? 'tempo esgotado' : 'falha de conexão' };
+    return {
+      ok: false,
+      message:
+        code === '28P01'
+          ? 'falha de autenticação'
+          : code === 'ECONNREFUSED'
+            ? 'conexão recusada'
+            : (err as Error).name === 'TimeoutError'
+              ? 'tempo esgotado'
+              : 'falha de conexão',
+    };
   }
 }
 
@@ -124,10 +169,18 @@ export class IntegrationsController {
   @Post()
   @RequirePermission('integrations:write')
   async create(@Ctx() ctx: RequestContext, @Body() dto: CreateIntegrationDto) {
-    if (dto.projectId && !(await this.prisma.client.project.findFirst({ where: { id: dto.projectId, organizationId: ctx.organizationId } }))) throw new NotFoundException('Projeto não encontrado');
+    if (dto.projectId && !(await this.prisma.client.project.findFirst({ where: { id: dto.projectId, organizationId: ctx.organizationId } })))
+      throw new NotFoundException('Projeto não encontrado');
     const secrets = pick(dto.provider, 'secrets', dto.secrets);
     const row = await this.prisma.client.integration.create({
-      data: { organizationId: ctx.organizationId, projectId: dto.projectId ?? null, provider: dto.provider, name: dto.name, config: pick(dto.provider, 'config', dto.config) ?? {}, secretsEncrypted: secrets && Object.keys(secrets).length ? encryptJson(secrets, env.ENCRYPTION_KEY) : null },
+      data: {
+        organizationId: ctx.organizationId,
+        projectId: dto.projectId ?? null,
+        provider: dto.provider,
+        name: dto.name,
+        config: pick(dto.provider, 'config', dto.config) ?? {},
+        secretsEncrypted: secrets && Object.keys(secrets).length ? encryptJson(secrets, env.ENCRYPTION_KEY) : null,
+      },
     });
     await this.audit.log(ctx, 'integration.created', 'integration', row.id, { provider: row.provider, name: row.name, secretKeys: Object.keys(secrets ?? {}) });
     return view(row);
@@ -150,9 +203,16 @@ export class IntegrationsController {
     const secrets = incoming ? (endpointChanged ? incoming : { ...existingSecrets, ...incoming }) : undefined;
     const row = await this.prisma.client.integration.update({
       where: { id: current.id },
-      data: { ...(dto.config ? { config: pick(current.provider, 'config', dto.config) } : {}), ...(secrets ? { secretsEncrypted: encryptJson(secrets, env.ENCRYPTION_KEY) } : {}), status: 'UNKNOWN' },
+      data: {
+        ...(dto.config ? { config: pick(current.provider, 'config', dto.config) } : {}),
+        ...(secrets ? { secretsEncrypted: encryptJson(secrets, env.ENCRYPTION_KEY) } : {}),
+        status: 'UNKNOWN',
+      },
     });
-    await this.audit.log(ctx, 'integration.updated', 'integration', id, { configKeys: Object.keys(dto.config ?? {}), secretKeys: Object.keys(dto.secrets ?? {}) });
+    await this.audit.log(ctx, 'integration.updated', 'integration', id, {
+      configKeys: Object.keys(dto.config ?? {}),
+      secretKeys: Object.keys(dto.secrets ?? {}),
+    });
     return view(row);
   }
 
@@ -171,7 +231,10 @@ export class IntegrationsController {
   async test(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     const r = await this.find(ctx, id);
     const result = await probe(r.provider, r.config as Record<string, string>, decryptJson(r.secretsEncrypted, env.ENCRYPTION_KEY));
-    const row = await this.prisma.client.integration.update({ where: { id }, data: { status: result.ok ? 'CONNECTED' : 'ERROR', statusMessage: result.message, lastCheckedAt: new Date() } });
+    const row = await this.prisma.client.integration.update({
+      where: { id },
+      data: { status: result.ok ? 'CONNECTED' : 'ERROR', statusMessage: result.message, lastCheckedAt: new Date() },
+    });
     return view(row);
   }
 }

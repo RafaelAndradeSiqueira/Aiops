@@ -1,4 +1,18 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { healthAllowedHosts, isAllowedHealthUrl } from '@aiops/shared-schemas';
 import { ENVIRONMENTS } from '@aiops/shared-types';
@@ -21,7 +35,10 @@ export class CreateServiceDto {
   @ApiProperty({ example: 'checkout-api' }) @Matches(/^[a-z0-9][a-z0-9-_.]{1,62}$/) name: string;
   @ApiProperty({ enum: ENVIRONMENTS }) @IsIn(ENVIRONMENTS as unknown as string[]) environment: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) description?: string;
-  @ApiPropertyOptional({ example: { prometheusJob: 'checkout-api', lokiService: 'checkout-api' } }) @IsOptional() @IsObject() telemetry?: Record<string, string>;
+  @ApiPropertyOptional({ example: { prometheusJob: 'checkout-api', lokiService: 'checkout-api' } }) @IsOptional() @IsObject() telemetry?: Record<
+    string,
+    string
+  >;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) healthUrl?: string;
   @ApiPropertyOptional({ example: 'org/repo' }) @IsOptional() @Matches(/^[\w.-]+\/[\w.-]+$/) repository?: string;
 }
@@ -61,7 +78,11 @@ export class ProjectsController {
 
   @Get()
   list(@Ctx() ctx: RequestContext) {
-    return this.prisma.client.project.findMany({ where: { organizationId: ctx.organizationId }, include: { _count: { select: { services: true, integrations: true } } }, orderBy: { createdAt: 'asc' } });
+    return this.prisma.client.project.findMany({
+      where: { organizationId: ctx.organizationId },
+      include: { _count: { select: { services: true, integrations: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
   }
 
   @Post()
@@ -111,10 +132,17 @@ export class ServicesController {
   async list(@Ctx() ctx: RequestContext, @Query('projectId') projectId?: string) {
     const services = await this.prisma.client.service.findMany({
       where: { organizationId: ctx.organizationId, ...(projectId ? { projectId } : {}) },
-      include: { project: { select: { id: true, name: true } }, incidents: { where: { status: { notIn: ['RESOLVED', 'CLOSED'] } }, select: { id: true, severity: true, status: true } } },
+      include: {
+        project: { select: { id: true, name: true } },
+        incidents: { where: { status: { notIn: ['RESOLVED', 'CLOSED'] } }, select: { id: true, severity: true, status: true } },
+      },
       orderBy: { name: 'asc' },
     });
-    return services.map(({ incidents, ...s }) => ({ ...s, openIncidents: incidents.length, worstOpenSeverity: incidents.map((i) => i.severity).sort()[0] ?? null }));
+    return services.map(({ incidents, ...s }) => ({
+      ...s,
+      openIncidents: incidents.length,
+      worstOpenSeverity: incidents.map((i) => i.severity).sort()[0] ?? null,
+    }));
   }
 
   @Post()
@@ -124,7 +152,16 @@ export class ServicesController {
     if (!project) throw new NotFoundException('Projeto não encontrado');
     checkHealthUrl(dto.healthUrl);
     const s = await this.prisma.client.service.create({
-      data: { organizationId: ctx.organizationId, projectId: project.id, name: dto.name, environment: dto.environment, description: dto.description ?? null, telemetry: sanitizeTelemetry(dto.telemetry) ?? { prometheusJob: dto.name, lokiService: dto.name }, healthUrl: dto.healthUrl ?? null, repository: dto.repository ?? null },
+      data: {
+        organizationId: ctx.organizationId,
+        projectId: project.id,
+        name: dto.name,
+        environment: dto.environment,
+        description: dto.description ?? null,
+        telemetry: sanitizeTelemetry(dto.telemetry) ?? { prometheusJob: dto.name, lokiService: dto.name },
+        healthUrl: dto.healthUrl ?? null,
+        repository: dto.repository ?? null,
+      },
     });
     await this.audit.log(ctx, 'service.created', 'service', s.id, { name: s.name, environment: s.environment });
     return s;

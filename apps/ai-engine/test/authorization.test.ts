@@ -6,14 +6,43 @@ const OTHER_ORG = '22222222-2222-4222-8222-222222222222';
 const SERVICE = '33333333-3333-4333-8333-333333333333';
 const PLAN = '44444444-4444-4444-8444-444444444444';
 
-function snapshot(overrides: { approval?: Partial<ExecutionSnapshot['approval']>; plan?: Partial<ExecutionSnapshot['plan']>; rest?: Partial<Omit<ExecutionSnapshot, 'approval' | 'plan'>> } = {}): ExecutionSnapshot {
+function snapshot(
+  overrides: {
+    approval?: Partial<ExecutionSnapshot['approval']>;
+    plan?: Partial<ExecutionSnapshot['plan']>;
+    rest?: Partial<Omit<ExecutionSnapshot, 'approval' | 'plan'>>;
+  } = {},
+): ExecutionSnapshot {
   const steps = [{ operation: 'rollback_deployment', params: { targetVersion: 'v1.3.2' } }];
   const planHash = computePlanHash({ organizationId: ORG, serviceId: SERVICE, environment: 'lab', planId: PLAN, planVersion: 1, steps: steps as never });
   const now = new Date('2026-12-05T12:00:00Z');
   return {
     now,
-    approval: { id: 'a1', organizationId: ORG, status: 'APPROVED', planHash, planVersion: 1, serviceId: SERVICE, environment: 'lab', expiresAt: new Date(now.getTime() + 60_000), decidedById: 'u1', operationParams: operationParamsOf(steps), ...overrides.approval },
-    plan: { id: PLAN, organizationId: ORG, version: 1, latestVersion: 1, serviceId: SERVICE, environment: 'lab', steps, planHash, status: 'APPROVED', ...overrides.plan },
+    approval: {
+      id: 'a1',
+      organizationId: ORG,
+      status: 'APPROVED',
+      planHash,
+      planVersion: 1,
+      serviceId: SERVICE,
+      environment: 'lab',
+      expiresAt: new Date(now.getTime() + 60_000),
+      decidedById: 'u1',
+      operationParams: operationParamsOf(steps),
+      ...overrides.approval,
+    },
+    plan: {
+      id: PLAN,
+      organizationId: ORG,
+      version: 1,
+      latestVersion: 1,
+      serviceId: SERVICE,
+      environment: 'lab',
+      steps,
+      planHash,
+      status: 'APPROVED',
+      ...overrides.plan,
+    },
     approverRole: 'ADMIN',
     investigationStatus: 'AWAITING_APPROVAL',
     incidentStatus: 'AWAITING_APPROVAL',
@@ -63,7 +92,9 @@ describe('checkExecutionAuthorization (regra obrigatória antes de qualquer exec
     expect(denied(snapshot({ plan: { latestVersion: 2 } }))).toMatch(/substituído/);
     expect(denied(snapshot({ approval: { planVersion: 2 } }))).toMatch(/Versão/);
     expect(denied(snapshot({ approval: { environment: 'production' } }))).toMatch(/ambiente/);
-    expect(denied(snapshot({ approval: { operationParams: [{ operation: 'rollback_deployment', params: { targetVersion: 'v9.9.9' } }] } }))).toMatch(/Parâmetros/);
+    expect(denied(snapshot({ approval: { operationParams: [{ operation: 'rollback_deployment', params: { targetVersion: 'v9.9.9' } }] } }))).toMatch(
+      /Parâmetros/,
+    );
   });
 
   it('bloqueia operação fora do catálogo fechado (ex.: shell ou SQL livre)', () => {
@@ -80,7 +111,14 @@ describe('checkExecutionAuthorization (regra obrigatória antes de qualquer exec
   });
 
   it('o hash muda com qualquer alteração de escopo', () => {
-    const base = { organizationId: ORG, serviceId: SERVICE, environment: 'lab', planId: PLAN, planVersion: 1, steps: [{ operation: 'reset_connection_pool', params: {} }] as never };
+    const base = {
+      organizationId: ORG,
+      serviceId: SERVICE,
+      environment: 'lab',
+      planId: PLAN,
+      planVersion: 1,
+      steps: [{ operation: 'reset_connection_pool', params: {} }] as never,
+    };
     const h = computePlanHash(base);
     expect(computePlanHash({ ...base, environment: 'production' })).not.toBe(h);
     expect(computePlanHash({ ...base, organizationId: OTHER_ORG })).not.toBe(h);

@@ -100,7 +100,13 @@ function summarize(points: Array<[string, number]>) {
   const vals = points.map((p) => p[1]).filter((v) => Number.isFinite(v));
   if (vals.length === 0) return { avg: null, max: null, min: null, last: null, samples: 0 };
   const sum = vals.reduce((a, b) => a + b, 0);
-  return { avg: round(sum / vals.length), max: round(Math.max(...vals)), min: round(Math.min(...vals)), last: round(vals[vals.length - 1]!), samples: vals.length };
+  return {
+    avg: round(sum / vals.length),
+    max: round(Math.max(...vals)),
+    min: round(Math.min(...vals)),
+    last: round(vals[vals.length - 1]!),
+    samples: vals.length,
+  };
 }
 
 /** Consultas RED padrão (convenção de nomes documentada em docs/mcp/README.md). */
@@ -180,9 +186,7 @@ export function createObservabilityServer(env: NodeJS.ProcessEnv = process.env, 
       const byRoute = await p.instant(
         `sum by (route, status) (rate(http_requests_total{job="${service}",status=~"5..|4.."}[${Math.min(windowMinutes, 60)}m]))`,
       );
-      const latencyByRoute = await p.instant(
-        `histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{job="${service}"}[5m])))`,
-      );
+      const latencyByRoute = await p.instant(`histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{job="${service}"}[5m])))`);
       return {
         provider: p.name,
         resource: `service:${service}`,
@@ -221,7 +225,8 @@ export function createObservabilityServer(env: NodeJS.ProcessEnv = process.env, 
       const [cur, base] = await Promise.all([p.range(promql, curStart, now, step), p.range(promql, baseStart, baseEnd, step)]);
       const current = summarize(cur[0]?.points ?? []);
       const baseline = summarize(base[0]?.points ?? []);
-      const changePct = current.avg !== null && baseline.avg !== null && baseline.avg !== 0 ? round(((current.avg - baseline.avg) / Math.abs(baseline.avg)) * 100) : null;
+      const changePct =
+        current.avg !== null && baseline.avg !== null && baseline.avg !== 0 ? round(((current.avg - baseline.avg) / Math.abs(baseline.avg)) * 100) : null;
       return {
         provider: p.name,
         resource: 'compare_windows',

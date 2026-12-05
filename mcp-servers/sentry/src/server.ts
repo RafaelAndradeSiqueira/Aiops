@@ -23,19 +23,31 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     name: 'search_issues',
     title: 'Buscar issues',
     description: 'Busca issues não resolvidas do projeto no Sentry (título, contagem, primeira/última ocorrência).',
-    input: { query: z.string().max(200).default('is:unresolved'), statsPeriod: z.enum(['1h', '24h', '14d']).default('24h'), limit: z.number().int().min(1).max(25).default(10) },
+    input: {
+      query: z.string().max(200).default('is:unresolved'),
+      statsPeriod: z.enum(['1h', '24h', '14d']).default('24h'),
+      limit: z.number().int().min(1).max(25).default(10),
+    },
     handler: async ({ query, statsPeriod, limit }) => {
       const c = cfg();
       const q = new URLSearchParams({ query, statsPeriod, limit: String(limit) });
-      const rows = await fetchJson<Array<{ id: string; title: string; culprit: string; count: string; firstSeen: string; lastSeen: string; level: string; permalink: string }>>(
-        `${c.base}/api/0/projects/${c.org}/${c.project}/issues/?${q}`,
-        { headers: c.headers },
-      );
+      const rows = await fetchJson<
+        Array<{ id: string; title: string; culprit: string; count: string; firstSeen: string; lastSeen: string; level: string; permalink: string }>
+      >(`${c.base}/api/0/projects/${c.org}/${c.project}/issues/?${q}`, { headers: c.headers });
       return {
         provider: 'sentry',
         resource: `issues:${c.project}`,
         sourceReference: `${c.base}/organizations/${c.org}/issues/?project=${c.project}`,
-        data: rows.map((r) => ({ id: r.id, title: r.title, culprit: r.culprit, count: Number(r.count), firstSeen: r.firstSeen, lastSeen: r.lastSeen, level: r.level, url: r.permalink })),
+        data: rows.map((r) => ({
+          id: r.id,
+          title: r.title,
+          culprit: r.culprit,
+          count: Number(r.count),
+          firstSeen: r.firstSeen,
+          lastSeen: r.lastSeen,
+          level: r.level,
+          url: r.permalink,
+        })),
       };
     },
   });
@@ -47,10 +59,15 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     input: { issueId },
     handler: async ({ issueId: id }) => {
       const c = cfg();
-      const latest = await fetchJson<{ eventID: string; title: string; dateCreated: string; entries: Array<{ type: string; data: { values?: Array<{ type: string; value: string; stacktrace?: { frames: Array<{ filename: string; function: string; lineNo: number }> } }> } }> }>(
-        `${c.base}/api/0/organizations/${c.org}/issues/${id}/events/latest/`,
-        { headers: c.headers },
-      );
+      const latest = await fetchJson<{
+        eventID: string;
+        title: string;
+        dateCreated: string;
+        entries: Array<{
+          type: string;
+          data: { values?: Array<{ type: string; value: string; stacktrace?: { frames: Array<{ filename: string; function: string; lineNo: number }> } }> };
+        }>;
+      }>(`${c.base}/api/0/organizations/${c.org}/issues/${id}/events/latest/`, { headers: c.headers });
       const exception = latest.entries.find((e) => e.type === 'exception')?.data.values?.[0];
       return {
         provider: 'sentry',

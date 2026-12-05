@@ -108,7 +108,8 @@ export function buildApprovalGraph(deps: RecoveryDeps, checkpointer: BaseCheckpo
 
   const waitDecision = async (s: S) => {
     const decision = interrupt({ approvalId: s.approvalId, planId: s.planId, planHash: s.plan!.planHash }) as HumanDecision;
-    if (decision.approvalId !== s.approvalId) return { decision: { ...decision, decision: 'REJECTED' as const }, reason: 'Decisão recebida para outra aprovação' };
+    if (decision.approvalId !== s.approvalId)
+      return { decision: { ...decision, decision: 'REJECTED' as const }, reason: 'Decisão recebida para outra aprovação' };
     await deps.publish(s.plan!.investigationId, 'approval.decided', { approvalId: s.approvalId, decision: decision.decision });
     return { decision };
   };
@@ -171,7 +172,10 @@ export function buildApprovalGraph(deps: RecoveryDeps, checkpointer: BaseCheckpo
     .addConditionalEdges('validate_operations', (s: S) => (s.outcome === 'invalid_plan' ? END : 'assess_risk'), ['assess_risk', END])
     .addEdge('assess_risk', 'create_approval')
     .addEdge('create_approval', 'wait_decision')
-    .addConditionalEdges('wait_decision', (s: S) => (s.decision?.decision === 'APPROVED' ? 'revalidate' : 'finalize_rejected'), ['revalidate', 'finalize_rejected'])
+    .addConditionalEdges('wait_decision', (s: S) => (s.decision?.decision === 'APPROVED' ? 'revalidate' : 'finalize_rejected'), [
+      'revalidate',
+      'finalize_rejected',
+    ])
     .addEdge('finalize_rejected', END)
     .addConditionalEdges('revalidate', (s: S) => (s.outcome === 'blocked' ? END : 'execute'), ['execute', END])
     .addEdge('execute', 'verify')

@@ -54,7 +54,11 @@ describe('MCP servers contra o laboratório real', () => {
   });
 
   it('observability: compare_metric_windows e availability', async () => {
-    const cmp = await hub.call('observability__compare_metric_windows', { promql: 'sum(rate(http_requests_total{job="demo-api"}[1m]))', windowMinutes: 5, baselineOffsetMinutes: 10 });
+    const cmp = await hub.call('observability__compare_metric_windows', {
+      promql: 'sum(rate(http_requests_total{job="demo-api"}[1m]))',
+      windowMinutes: 5,
+      baselineOffsetMinutes: 10,
+    });
     expect(cmp.envelope.status).toBe('ok');
     const av = await hub.call('observability__get_service_availability', { service: 'demo-api', windowMinutes: 5 });
     expect(av.envelope.status).toBe('ok');

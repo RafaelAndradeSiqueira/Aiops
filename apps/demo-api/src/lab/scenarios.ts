@@ -74,10 +74,7 @@ export class ScenarioState {
   constructor(private readonly db: Database) {}
 
   async load(): Promise<void> {
-    const { rows } = await this.db.query<{ name: string; enabled: boolean; updated_at: Date }>(
-      'flags',
-      'SELECT name, enabled, updated_at FROM lab_flags',
-    );
+    const { rows } = await this.db.query<{ name: string; enabled: boolean; updated_at: Date }>('flags', 'SELECT name, enabled, updated_at FROM lab_flags');
     for (const r of rows) if (isScenarioId(r.name)) this.flags.set(r.name, { enabled: r.enabled, since: r.updated_at });
   }
 
@@ -100,7 +97,7 @@ export class ScenarioState {
     );
     this.flags.set(id, { enabled, since });
     // Log administrativo do laboratório: não é enviado ao Loki do serviço para não "vazar" o gabarito aos agentes.
-    console.info(JSON.stringify({ lab: true, scenario: id, enabled, actor, at: since.toISOString() }));
+    console.warn(JSON.stringify({ lab: true, scenario: id, enabled, actor, at: since.toISOString() }));
   }
 
   list() {

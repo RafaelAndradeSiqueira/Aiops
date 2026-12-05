@@ -28,7 +28,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
       else if (exception.code === 'P2025') [status, message] = [404, 'Registro não encontrado'];
       else if (exception.code === 'P2003') [status, message] = [400, 'Referência inválida'];
     }
-    if (status >= 500) logger.error({ err: exception instanceof Error ? { message: scrubSecrets(exception.message), stack: exception.stack } : exception, path: req.path }, 'Erro não tratado');
+    if (status >= 500)
+      logger.error(
+        { err: exception instanceof Error ? { message: scrubSecrets(exception.message), stack: exception.stack } : exception, path: req.path },
+        'Erro não tratado',
+      );
     res.status(status).json({ statusCode: status, message, path: req.path, timestamp: new Date().toISOString() });
   }
 }
@@ -38,9 +42,24 @@ export class AllExceptionsFilter implements ExceptionFilter {
 export class AuditService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
-  log(ctx: Pick<RequestContext, 'organizationId' | 'userId' | 'ip'>, action: string, resourceType: string, resourceId: string | null, data: Record<string, unknown> = {}) {
+  log(
+    ctx: Pick<RequestContext, 'organizationId' | 'userId' | 'ip'>,
+    action: string,
+    resourceType: string,
+    resourceId: string | null,
+    data: Record<string, unknown> = {},
+  ) {
     return this.prisma.client.auditLog.create({
-      data: { organizationId: ctx.organizationId, actorType: 'USER', actorId: ctx.userId, action, resourceType, resourceId, data: data as Prisma.InputJsonValue, ip: ctx.ip ?? null },
+      data: {
+        organizationId: ctx.organizationId,
+        actorType: 'USER',
+        actorId: ctx.userId,
+        action,
+        resourceType,
+        resourceId,
+        data: data as Prisma.InputJsonValue,
+        ip: ctx.ip ?? null,
+      },
     });
   }
 }
@@ -66,12 +85,22 @@ export class QueueService implements OnModuleDestroy {
 
   /** jobId determinístico = idempotência (BullMQ ignora jobs duplicados com o mesmo id). */
   add(queue: (typeof QUEUES)[keyof typeof QUEUES], name: string, data: Record<string, unknown>, jobId: string, opts: JobsOptions = {}) {
-    return this.queue(queue).add(name, data, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 5000 }, removeOnComplete: 500, removeOnFail: 1000, ...opts });
+    return this.queue(queue).add(name, data, {
+      jobId,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: 500,
+      removeOnFail: 1000,
+      ...opts,
+    });
   }
 
   async ping(): Promise<boolean> {
     // Consulta leve ao Redis através da própria fila (com timeout).
-    const counts = await Promise.race([this.queue(QUEUES.investigation).getJobCounts('waiting'), new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 2000))]);
+    const counts = await Promise.race([
+      this.queue(QUEUES.investigation).getJobCounts('waiting'),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 2000)),
+    ]);
     return typeof counts.waiting === 'number';
   }
 

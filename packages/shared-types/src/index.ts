@@ -33,39 +33,16 @@ export type Severity = (typeof SEVERITIES)[number];
 export const ENVIRONMENTS = ['production', 'staging', 'development', 'lab'] as const;
 export type EnvironmentName = (typeof ENVIRONMENTS)[number];
 
-export const INCIDENT_STATUSES = [
-  'OPEN',
-  'INVESTIGATING',
-  'AWAITING_APPROVAL',
-  'RECOVERING',
-  'RESOLVED',
-  'CLOSED',
-] as const;
+export const INCIDENT_STATUSES = ['OPEN', 'INVESTIGATING', 'AWAITING_APPROVAL', 'RECOVERING', 'RESOLVED', 'CLOSED'] as const;
 export type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
 
-export const INVESTIGATION_STATUSES = [
-  'QUEUED',
-  'RUNNING',
-  'AWAITING_APPROVAL',
-  'EXECUTING',
-  'COMPLETED',
-  'FAILED',
-  'CANCELLED',
-] as const;
+export const INVESTIGATION_STATUSES = ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL', 'EXECUTING', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
 export type InvestigationStatus = (typeof INVESTIGATION_STATUSES)[number];
 
 export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'INVALIDATED', 'EXECUTED'] as const;
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
-export const INTEGRATION_PROVIDERS = [
-  'PROMETHEUS',
-  'LOKI',
-  'GITHUB',
-  'SENTRY',
-  'POSTGRES',
-  'LAB_DEPLOYMENTS',
-  'LAB_RECOVERY',
-] as const;
+export const INTEGRATION_PROVIDERS = ['PROMETHEUS', 'LOKI', 'GITHUB', 'SENTRY', 'POSTGRES', 'LAB_DEPLOYMENTS', 'LAB_RECOVERY'] as const;
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
 
 export const AGENT_NAMES = [

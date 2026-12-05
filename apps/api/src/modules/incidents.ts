@@ -1,5 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Body, ConflictException, Controller, Get, Inject, type MessageEvent, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Sse } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  ConflictException,
+  Controller,
+  Get,
+  Inject,
+  type MessageEvent,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Sse,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { type Prisma } from '@aiops/database';
 import { INCIDENT_STATUSES, QUEUES, SEVERITIES, type InvestigationEvent } from '@aiops/shared-types';
@@ -67,7 +82,16 @@ export class IncidentsController {
       ...(q.q ? { title: { contains: q.q, mode: 'insensitive' } } : {}),
     };
     const [items, total] = await Promise.all([
-      this.prisma.client.incident.findMany({ where, skip, take, orderBy: { detectedAt: 'desc' }, include: { service: { select: { id: true, name: true, environment: true } }, investigations: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, llmMode: true } } } }),
+      this.prisma.client.incident.findMany({
+        where,
+        skip,
+        take,
+        orderBy: { detectedAt: 'desc' },
+        include: {
+          service: { select: { id: true, name: true, environment: true } },
+          investigations: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, status: true, llmMode: true } },
+        },
+      }),
       this.prisma.client.incident.count({ where }),
     ]);
     return { items, total, page, pageSize };
@@ -79,8 +103,26 @@ export class IncidentsController {
     const service = await this.prisma.client.service.findFirst({ where: { id: dto.serviceId, organizationId: ctx.organizationId } });
     if (!service) throw new NotFoundException('Serviço não encontrado');
     const incident = await this.prisma.client.$transaction(async (tx) => {
-      const i = await tx.incident.create({ data: { organizationId: ctx.organizationId, serviceId: service.id, title: dto.title, description: dto.description, severity: dto.severity, environment: service.environment, createdById: ctx.userId } });
-      await tx.incidentHistory.create({ data: { organizationId: ctx.organizationId, incidentId: i.id, eventType: 'incident.created', message: `Incidente aberto (${dto.severity})`, actorUserId: ctx.userId } });
+      const i = await tx.incident.create({
+        data: {
+          organizationId: ctx.organizationId,
+          serviceId: service.id,
+          title: dto.title,
+          description: dto.description,
+          severity: dto.severity,
+          environment: service.environment,
+          createdById: ctx.userId,
+        },
+      });
+      await tx.incidentHistory.create({
+        data: {
+          organizationId: ctx.organizationId,
+          incidentId: i.id,
+          eventType: 'incident.created',
+          message: `Incidente aberto (${dto.severity})`,
+          actorUserId: ctx.userId,
+        },
+      });
       return i;
     });
     await this.audit.log(ctx, 'incident.created', 'incident', incident.id, { severity: dto.severity, serviceId: service.id });
@@ -93,7 +135,22 @@ export class IncidentsController {
       where: { id, organizationId: ctx.organizationId },
       include: {
         service: { include: { project: { select: { id: true, name: true } } } },
-        investigations: { orderBy: { createdAt: 'desc' }, select: { id: true, status: true, llmMode: true, model: true, summary: true, createdAt: true, completedAt: true, iterations: true, llmCalls: true, toolCalls: true, totalTokens: true } },
+        investigations: {
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            status: true,
+            llmMode: true,
+            model: true,
+            summary: true,
+            createdAt: true,
+            completedAt: true,
+            iterations: true,
+            llmCalls: true,
+            toolCalls: true,
+            totalTokens: true,
+          },
+        },
         history: { orderBy: { createdAt: 'asc' } },
       },
     });
@@ -105,10 +162,21 @@ export class IncidentsController {
   @RequirePermission('incidents:write')
   async update(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateIncidentDto) {
     const current = await this.find(ctx, id);
-    if (dto.status && ['RECOVERING', 'AWAITING_APPROVAL'].includes(current.status)) throw new ConflictException('Incidente com recuperação em andamento não pode mudar de status manualmente');
+    if (dto.status && ['RECOVERING', 'AWAITING_APPROVAL'].includes(current.status))
+      throw new ConflictException('Incidente com recuperação em andamento não pode mudar de status manualmente');
     const updated = await this.prisma.client.$transaction(async (tx) => {
       const u = await tx.incident.update({ where: { id }, data: { ...dto, ...(dto.status === 'RESOLVED' ? { resolvedAt: new Date() } : {}) } });
-      await tx.incidentHistory.create({ data: { organizationId: ctx.organizationId, incidentId: id, eventType: 'incident.updated', message: `Atualizado: ${Object.entries(dto).map(([k, v]) => `${k}=${v}`).join(', ')}`, actorUserId: ctx.userId } });
+      await tx.incidentHistory.create({
+        data: {
+          organizationId: ctx.organizationId,
+          incidentId: id,
+          eventType: 'incident.updated',
+          message: `Atualizado: ${Object.entries(dto)
+            .map(([k, v]) => `${k}=${v}`)
+            .join(', ')}`,
+          actorUserId: ctx.userId,
+        },
+      });
       return u;
     });
     await this.audit.log(ctx, 'incident.updated', 'incident', id, { ...dto });
@@ -131,10 +199,28 @@ export class IncidentsController {
     const llmMode = process.env.LLM_MODE ?? 'openrouter';
     const inv = await this.prisma.client.$transaction(async (tx) => {
       const created = await tx.investigation.create({
-        data: { id: investigationId, organizationId: ctx.organizationId, incidentId: id, threadId: `investigation:${investigationId}`, idempotencyKey, llmMode, model: llmMode === 'openrouter' ? (process.env.OPENROUTER_MODEL ?? null) : null, startedById: ctx.userId },
+        data: {
+          id: investigationId,
+          organizationId: ctx.organizationId,
+          incidentId: id,
+          threadId: `investigation:${investigationId}`,
+          idempotencyKey,
+          llmMode,
+          model: llmMode === 'openrouter' ? (process.env.OPENROUTER_MODEL ?? null) : null,
+          startedById: ctx.userId,
+        },
       });
       await tx.incident.update({ where: { id }, data: { status: 'INVESTIGATING' } });
-      await tx.incidentHistory.create({ data: { organizationId: ctx.organizationId, incidentId: id, eventType: 'investigation.queued', message: `Investigação enfileirada (modo ${llmMode})`, data: { investigationId }, actorUserId: ctx.userId } });
+      await tx.incidentHistory.create({
+        data: {
+          organizationId: ctx.organizationId,
+          incidentId: id,
+          eventType: 'investigation.queued',
+          message: `Investigação enfileirada (modo ${llmMode})`,
+          data: { investigationId },
+          actorUserId: ctx.userId,
+        },
+      });
       return created;
     });
     await this.queues.add(QUEUES.investigation, 'investigate', { investigationId }, investigationId);
@@ -186,7 +272,11 @@ export class InvestigationsController {
   @Get(':id/evidences')
   async evidences(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     await this.assertOwned(ctx, id);
-    return this.prisma.client.evidence.findMany({ where: { investigationId: id, organizationId: ctx.organizationId }, orderBy: { collectedAt: 'asc' }, include: { agentExecution: { select: { agentName: true } } } });
+    return this.prisma.client.evidence.findMany({
+      where: { investigationId: id, organizationId: ctx.organizationId },
+      orderBy: { collectedAt: 'asc' },
+      include: { agentExecution: { select: { agentName: true } } },
+    });
   }
 
   /** Server-Sent Events: progresso em tempo real publicado pelos workers via Redis pub/sub. */
@@ -211,4 +301,3 @@ export class InvestigationsController {
     });
   }
 }
-

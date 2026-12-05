@@ -32,7 +32,19 @@ export class ApprovalsController {
   private include = {
     recoveryPlan: {
       select: {
-        id: true, version: true, summary: true, steps: true, preconditions: true, risks: true, riskLevel: true, expectedImpact: true, verification: true, rollbackStrategy: true, status: true, executionResult: true, investigationId: true,
+        id: true,
+        version: true,
+        summary: true,
+        steps: true,
+        preconditions: true,
+        risks: true,
+        riskLevel: true,
+        expectedImpact: true,
+        verification: true,
+        rollbackStrategy: true,
+        status: true,
+        executionResult: true,
+        investigationId: true,
         investigation: { select: { id: true, incident: { select: { id: true, title: true, severity: true } } } },
       },
     },
@@ -41,7 +53,12 @@ export class ApprovalsController {
   @Get()
   list(@Ctx() ctx: RequestContext, @Query('status') status?: string) {
     const st = status && (APPROVAL_STATUSES as readonly string[]).includes(status) ? (status as (typeof APPROVAL_STATUSES)[number]) : undefined;
-    return this.prisma.client.approval.findMany({ where: { organizationId: ctx.organizationId, ...(st ? { status: st } : {}) }, orderBy: { requestedAt: 'desc' }, take: 100, include: this.include });
+    return this.prisma.client.approval.findMany({
+      where: { organizationId: ctx.organizationId, ...(st ? { status: st } : {}) },
+      orderBy: { requestedAt: 'desc' },
+      take: 100,
+      include: this.include,
+    });
   }
 
   @Get(':id')
@@ -80,7 +97,14 @@ export class ApprovalsController {
       const plan = a.recoveryPlan;
       const latest = await this.prisma.client.recoveryPlan.aggregate({ where: { investigationId: plan.investigationId }, _max: { version: true } });
       const steps = plan.steps as unknown as PlanStep[];
-      const recomputed = computePlanHash({ organizationId: plan.organizationId, serviceId: plan.serviceId, environment: plan.environment, planId: plan.id, planVersion: plan.version, steps: steps as ApprovalBinding['steps'] });
+      const recomputed = computePlanHash({
+        organizationId: plan.organizationId,
+        serviceId: plan.serviceId,
+        environment: plan.environment,
+        planId: plan.id,
+        planVersion: plan.version,
+        steps: steps as ApprovalBinding['steps'],
+      });
       const problems = [
         plan.organizationId !== ctx.organizationId && 'organização divergente',
         (latest._max.version ?? plan.version) !== plan.version && 'existe versão mais nova do plano',
@@ -101,14 +125,31 @@ export class ApprovalsController {
 
     // Transição condicional (status PENDING) evita decisões concorrentes duplicadas.
     const updated = await this.prisma.client.$transaction(async (tx) => {
-      const { count } = await tx.approval.updateMany({ where: { id, status: 'PENDING' }, data: { status: decision, decidedById: ctx.userId, decidedAt: new Date(), decisionComment: comment ?? null } });
+      const { count } = await tx.approval.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { status: decision, decidedById: ctx.userId, decidedAt: new Date(), decisionComment: comment ?? null },
+      });
       if (!count) throw new ConflictException('Aprovação já decidida');
       if (decision === 'APPROVED') await tx.recoveryPlan.update({ where: { id: a.recoveryPlanId }, data: { status: 'APPROVED' } });
       const inv = await tx.investigation.findUniqueOrThrow({ where: { id: a.recoveryPlan.investigationId }, select: { incidentId: true } });
-      await tx.incidentHistory.create({ data: { organizationId: ctx.organizationId, incidentId: inv.incidentId, eventType: `approval.${decision.toLowerCase()}`, message: `Plano v${a.planVersion} ${decision === 'APPROVED' ? 'aprovado' : 'rejeitado'} por ${ctx.email}`, data: { approvalId: id, planHash: a.planHash }, actorUserId: ctx.userId } });
+      await tx.incidentHistory.create({
+        data: {
+          organizationId: ctx.organizationId,
+          incidentId: inv.incidentId,
+          eventType: `approval.${decision.toLowerCase()}`,
+          message: `Plano v${a.planVersion} ${decision === 'APPROVED' ? 'aprovado' : 'rejeitado'} por ${ctx.email}`,
+          data: { approvalId: id, planHash: a.planHash },
+          actorUserId: ctx.userId,
+        },
+      });
       return tx.approval.findUniqueOrThrow({ where: { id } });
     });
-    await this.audit.log(ctx, `approval.${decision.toLowerCase()}`, 'approval', id, { planId: a.recoveryPlanId, planHash: a.planHash, planVersion: a.planVersion, comment: comment ?? null });
+    await this.audit.log(ctx, `approval.${decision.toLowerCase()}`, 'approval', id, {
+      planId: a.recoveryPlanId,
+      planHash: a.planHash,
+      planVersion: a.planVersion,
+      comment: comment ?? null,
+    });
     await this.queues.add(QUEUES.recovery, 'decision', { planId: a.recoveryPlanId, approvalId: id, decision, decidedById: ctx.userId }, `decision-${id}`);
     return updated;
   }

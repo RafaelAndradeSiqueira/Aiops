@@ -56,7 +56,10 @@ describe('Autenticação', () => {
   });
   it('exige token e rejeita token adulterado', async () => {
     await http.get('/incidents').set({ 'x-organization-id': labOrg }).expect(401);
-    await http.get('/incidents').set({ authorization: `Bearer ${tokens.owner}x`, 'x-organization-id': labOrg }).expect(401);
+    await http
+      .get('/incidents')
+      .set({ authorization: `Bearer ${tokens.owner}x`, 'x-organization-id': labOrg })
+      .expect(401);
   });
   it('valida o corpo (whitelist)', async () => {
     await http.post('/auth/login').send({ email: 'x', password: '1' }).expect(400);
@@ -74,7 +77,11 @@ describe('Isolamento multi-tenant', () => {
     expect(res.body.map((s: { id: string }) => s.id)).not.toContain(serviceId);
   });
   it('organizationId no corpo é ignorado/rejeitado', async () => {
-    await http.post('/incidents').set(as('owner')).send({ serviceId, title: 'teste tenancy', description: 'descrição teste', severity: 'SEV4', organizationId: otherOrg }).expect(400);
+    await http
+      .post('/incidents')
+      .set(as('owner'))
+      .send({ serviceId, title: 'teste tenancy', description: 'descrição teste', severity: 'SEV4', organizationId: otherOrg })
+      .expect(400);
   });
 });
 
@@ -110,17 +117,67 @@ describe('Integrações', () => {
 
 describe('Aprovações', () => {
   async function pendingApproval(opts: { tamperHash?: boolean; expired?: boolean } = {}) {
-    const incident = await prisma.incident.create({ data: { organizationId: labOrg, serviceId, title: 'teste aprovação', description: 'criado pelo teste', severity: 'SEV4', environment: 'lab', status: 'AWAITING_APPROVAL' } });
+    const incident = await prisma.incident.create({
+      data: {
+        organizationId: labOrg,
+        serviceId,
+        title: 'teste aprovação',
+        description: 'criado pelo teste',
+        severity: 'SEV4',
+        environment: 'lab',
+        status: 'AWAITING_APPROVAL',
+      },
+    });
     cleanup.push(incident.id);
     const invId = randomUUID();
-    const inv = await prisma.investigation.create({ data: { id: invId, organizationId: labOrg, incidentId: incident.id, threadId: `test:${invId}`, idempotencyKey: `test:${invId}`, llmMode: 'rule-based', status: 'AWAITING_APPROVAL' } });
+    const inv = await prisma.investigation.create({
+      data: {
+        id: invId,
+        organizationId: labOrg,
+        incidentId: incident.id,
+        threadId: `test:${invId}`,
+        idempotencyKey: `test:${invId}`,
+        llmMode: 'rule-based',
+        status: 'AWAITING_APPROVAL',
+      },
+    });
     const { computePlanHash } = await import('@aiops/shared-schemas');
     const planId = randomUUID();
     const steps = [{ operation: 'reset_connection_pool', params: {} }];
     const realHash = computePlanHash({ organizationId: labOrg, serviceId, environment: 'lab', planId, planVersion: 1, steps: steps as never });
     const planHash = opts.tamperHash ? 'a'.repeat(64) : realHash;
-    await prisma.recoveryPlan.create({ data: { id: planId, organizationId: labOrg, investigationId: inv.id, serviceId, environment: 'lab', version: 1, summary: 's', steps, preconditions: [], risks: [], riskLevel: 'low', expectedImpact: 'x', verification: [], rollbackStrategy: 'x', planHash, status: 'PENDING_APPROVAL' } });
-    return prisma.approval.create({ data: { organizationId: labOrg, recoveryPlanId: planId, planHash, planVersion: 1, serviceId, environment: 'lab', operationParams: steps, expiresAt: new Date(Date.now() + (opts.expired ? -1000 : 600_000)) } });
+    await prisma.recoveryPlan.create({
+      data: {
+        id: planId,
+        organizationId: labOrg,
+        investigationId: inv.id,
+        serviceId,
+        environment: 'lab',
+        version: 1,
+        summary: 's',
+        steps,
+        preconditions: [],
+        risks: [],
+        riskLevel: 'low',
+        expectedImpact: 'x',
+        verification: [],
+        rollbackStrategy: 'x',
+        planHash,
+        status: 'PENDING_APPROVAL',
+      },
+    });
+    return prisma.approval.create({
+      data: {
+        organizationId: labOrg,
+        recoveryPlanId: planId,
+        planHash,
+        planVersion: 1,
+        serviceId,
+        environment: 'lab',
+        operationParams: steps,
+        expiresAt: new Date(Date.now() + (opts.expired ? -1000 : 600_000)),
+      },
+    });
   }
 
   it('invalida aprovação quando o hash não confere com o conteúdo do plano', async () => {

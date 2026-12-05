@@ -15,14 +15,7 @@ import type { McpHub } from '../mcp/hub.js';
 import { BudgetExceededError, type Budget, type CallContext, type ChatMessage, type LlmClient } from '../llm/types.js';
 import type { EvidenceRecord, ToolCallLog } from '../persistence/ports.js';
 import { EvidenceRegistry, formatEvidenceForLlm } from './evidence.js';
-import {
-  incidentBlock,
-  investigatorSystemPrompt,
-  recoveryPlannerSystem,
-  ROOT_CAUSE_SYSTEM,
-  SUPERVISOR_SYSTEM,
-  type IncidentContext,
-} from './prompts.js';
+import { incidentBlock, investigatorSystemPrompt, recoveryPlannerSystem, ROOT_CAUSE_SYSTEM, SUPERVISOR_SYSTEM, type IncidentContext } from './prompts.js';
 
 /** Chamada estruturada com uma nova tentativa informando o erro de validação ao modelo. */
 export async function structuredWithRetry<S extends z.ZodType>(
@@ -38,7 +31,10 @@ export async function structuredWithRetry<S extends z.ZodType>(
     if (err instanceof BudgetExceededError) throw err;
     const retry: ChatMessage[] = [
       ...messages,
-      { role: 'user', content: `Sua resposta anterior foi rejeitada pela validação: ${(err as Error).message.slice(0, 600)}. Responda novamente respeitando estritamente o schema.` },
+      {
+        role: 'user',
+        content: `Sua resposta anterior foi rejeitada pela validação: ${(err as Error).message.slice(0, 600)}. Responda novamente respeitando estritamente o schema.`,
+      },
     ];
     return (await llm.structured(retry, schema, name, ctx)).value;
   }
@@ -81,7 +77,12 @@ export async function runInvestigator(
     { role: 'system', content: investigatorSystemPrompt(agent, deps.maxToolCalls) },
     { role: 'user', content: `${incidentBlock(incident)}\n\nSeu objetivo nesta investigação: ${objective}\nHorário atual (UTC): ${new Date().toISOString()}` },
   ];
-  const ctx = (purpose: CallContext['purpose']): CallContext => ({ agent, purpose, evidence: collected.map((e) => ({ id: e.id, resource: e.resource, provider: e.provider, data: e.content, agent })), meta: { objective, incidentId: incident.incidentId, service: incident.service.name } });
+  const ctx = (purpose: CallContext['purpose']): CallContext => ({
+    agent,
+    purpose,
+    evidence: collected.map((e) => ({ id: e.id, resource: e.resource, provider: e.provider, data: e.content, agent })),
+    meta: { objective, incidentId: incident.incidentId, service: incident.service.name },
+  });
 
   for (let round = 0; round < deps.maxToolCalls + 1; round++) {
     const { message } = await deps.llm.chat(messages, tools, ctx('tools'));
@@ -101,13 +102,27 @@ export async function runInvestigator(
           const { envelope, durationMs } = await deps.hub.call(call.name, call.args);
           const ev = deps.registry.register(agent, call.name, envelope, deps.integrationIds);
           collected.push(ev);
-          const log: ToolCallLog = { tool: call.name, args: call.args, status: envelope.status, evidenceId: ev.id, durationMs, ...(envelope.message ? { error: envelope.message } : {}) };
+          const log: ToolCallLog = {
+            tool: call.name,
+            args: call.args,
+            status: envelope.status,
+            evidenceId: ev.id,
+            durationMs,
+            ...(envelope.message ? { error: envelope.message } : {}),
+          };
           toolCalls.push(log);
           await deps.onEvidence?.(ev);
           await deps.onToolCall?.(log);
           content = formatEvidenceForLlm(ev);
         } catch (err) {
-          const log: ToolCallLog = { tool: call.name, args: call.args, status: 'error', evidenceId: null, durationMs: 0, error: (err as Error).message.slice(0, 300) };
+          const log: ToolCallLog = {
+            tool: call.name,
+            args: call.args,
+            status: 'error',
+            evidenceId: null,
+            durationMs: 0,
+            error: (err as Error).message.slice(0, 300),
+          };
           toolCalls.push(log);
           await deps.onToolCall?.(log);
           content = `Falha ao executar a ferramenta: ${log.error}`;
@@ -184,7 +199,12 @@ export async function analyzeRootCause(
     ],
     rootCauseAnalysisSchema,
     'root_cause_analysis',
-    { agent: 'root_cause_analyst', purpose: 'structured', evidence: registry.all().map((e) => ({ id: e.id, resource: e.resource, provider: e.provider, data: e.content, agent: e.agent })), meta: { reports } },
+    {
+      agent: 'root_cause_analyst',
+      purpose: 'structured',
+      evidence: registry.all().map((e) => ({ id: e.id, resource: e.resource, provider: e.provider, data: e.content, agent: e.agent })),
+      meta: { reports },
+    },
   );
 }
 
@@ -210,6 +230,11 @@ export async function planRecovery(
     ],
     recoveryPlanDraftSchema,
     'recovery_plan',
-    { agent: 'recovery_planner', purpose: 'structured', evidence: registry.all().map((e) => ({ id: e.id, resource: e.resource, provider: e.provider, data: e.content, agent: e.agent })), meta: { diagnosis } },
+    {
+      agent: 'recovery_planner',
+      purpose: 'structured',
+      evidence: registry.all().map((e) => ({ id: e.id, resource: e.resource, provider: e.provider, data: e.content, agent: e.agent })),
+      meta: { diagnosis },
+    },
   );
 }

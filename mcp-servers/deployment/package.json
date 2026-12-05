@@ -3,11 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "bin": { "aiops-mcp-deployment": "./dist/index.js" },
+  "bin": {
+    "aiops-mcp-deployment": "./dist/index.js"
+  },
   "main": "./dist/server.js",
   "types": "./dist/server.d.ts",
   "exports": {
-    ".": { "source": "./src/server.ts", "types": "./dist/server.d.ts", "default": "./dist/server.js" }
+    ".": {
+      "source": "./src/server.ts",
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

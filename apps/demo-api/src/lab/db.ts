@@ -64,11 +64,7 @@ export class Database {
     dbPoolConnections.set({ state: 'waiting' }, s.waiting);
   }
 
-  async query<T extends pg.QueryResultRow = pg.QueryResultRow>(
-    name: string,
-    text: string,
-    params: unknown[] = [],
-  ): Promise<pg.QueryResult<T>> {
+  async query<T extends pg.QueryResultRow = pg.QueryResultRow>(name: string, text: string, params: unknown[] = []): Promise<pg.QueryResult<T>> {
     const end = dbQueryDuration.startTimer({ query: name });
     try {
       return await this.pool.query<T>(text, params);
@@ -169,10 +165,7 @@ export async function migrateLab(db: Database): Promise<void> {
        SELECT 'SKU-' || g, 'Produto ' || g, CASE WHEN g = 13 THEN NULL ELSE (10 + g)::numeric END, 'BRL'
        FROM generate_series(1, 50) g ON CONFLICT DO NOTHING`,
     );
-    await db.query(
-      'seed',
-      `INSERT INTO lab_inventory (id, sku, quantity) VALUES (1,'SKU-1',1000),(2,'SKU-2',1000) ON CONFLICT DO NOTHING`,
-    );
+    await db.query('seed', `INSERT INTO lab_inventory (id, sku, quantity) VALUES (1,'SKU-1',1000),(2,'SKU-2',1000) ON CONFLICT DO NOTHING`);
     await db.query('analyze', 'ANALYZE lab_orders');
   }
 

@@ -29,7 +29,11 @@ export class AuthController {
   ) {}
 
   private async session(user: { id: string; email: string; name: string }) {
-    const memberships = await this.prisma.client.organizationMember.findMany({ where: { userId: user.id }, include: { organization: { select: { id: true, name: true, slug: true } } }, orderBy: { createdAt: 'asc' } });
+    const memberships = await this.prisma.client.organizationMember.findMany({
+      where: { userId: user.id },
+      include: { organization: { select: { id: true, name: true, slug: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
     return {
       accessToken: await this.jwt.signAsync({ sub: user.id, email: user.email }),
       user: { id: user.id, email: user.email, name: user.name },
@@ -61,7 +65,9 @@ export class AuthController {
       const u = await tx.user.create({ data: { email, name: dto.name, passwordHash } });
       const org = await tx.organization.create({ data: { name: dto.organizationName, slug: dto.organizationSlug } });
       await tx.organizationMember.create({ data: { organizationId: org.id, userId: u.id, role: 'OWNER' } });
-      await tx.auditLog.create({ data: { organizationId: org.id, actorType: 'USER', actorId: u.id, action: 'organization.created', resourceType: 'organization', resourceId: org.id } });
+      await tx.auditLog.create({
+        data: { organizationId: org.id, actorType: 'USER', actorId: u.id, action: 'organization.created', resourceType: 'organization', resourceId: org.id },
+      });
       return u;
     });
     return this.session(user);

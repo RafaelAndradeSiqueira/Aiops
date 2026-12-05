@@ -72,7 +72,8 @@ export function checkExecutionAuthorization(s: ExecutionSnapshot): Authorization
   });
   if (recomputed !== p.planHash) return { ok: false, reason: 'Hash do plano não confere com o conteúdo persistido (plano alterado)' };
   if (recomputed !== a.planHash) return { ok: false, reason: 'Hash do plano difere do hash aprovado' };
-  if (canonicalJson(a.operationParams) !== canonicalJson(operationParamsOf(p.steps))) return { ok: false, reason: 'Parâmetros aprovados diferem dos parâmetros do plano' };
+  if (canonicalJson(a.operationParams) !== canonicalJson(operationParamsOf(p.steps)))
+    return { ok: false, reason: 'Parâmetros aprovados diferem dos parâmetros do plano' };
   if (p.status !== 'APPROVED') return { ok: false, reason: `Plano em estado ${p.status}` };
   if (!['AWAITING_APPROVAL', 'EXECUTING'].includes(s.investigationStatus)) return { ok: false, reason: `Investigação em estado ${s.investigationStatus}` };
   if (['RESOLVED', 'CLOSED'].includes(s.incidentStatus)) return { ok: false, reason: `Incidente já está ${s.incidentStatus}` };

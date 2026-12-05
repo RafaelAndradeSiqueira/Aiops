@@ -21,7 +21,7 @@ export class EvidenceRegistry {
       provider: envelope.provider,
       integrationId: integrationIds[server] ?? null,
       resource: envelope.resource,
-      type: envelope.status === 'ok' ? tool.split('__')[1] ?? tool : `integration_${envelope.status}`,
+      type: envelope.status === 'ok' ? (tool.split('__')[1] ?? tool) : `integration_${envelope.status}`,
       status: envelope.status,
       timestamp: extractTimestamp(envelope.data) ?? now,
       content: envelope.status === 'ok' ? envelope.data : { message: envelope.message ?? null },

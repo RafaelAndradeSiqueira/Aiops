@@ -12,7 +12,15 @@ export interface LogLine {
 export interface LogsProvider {
   readonly name: string;
   readonly baseUrl: string;
-  query(params: { service: string; contains?: string; level?: string; start: Date; end: Date; limit: number; direction?: 'backward' | 'forward' }): Promise<LogLine[]>;
+  query(params: {
+    service: string;
+    contains?: string;
+    level?: string;
+    start: Date;
+    end: Date;
+    limit: number;
+    direction?: 'backward' | 'forward';
+  }): Promise<LogLine[]>;
 }
 
 const LEVELS: Record<string, string> = { '10': 'trace', '20': 'debug', '30': 'info', '40': 'warn', '50': 'error', '60': 'fatal' };
@@ -71,7 +79,13 @@ export function parseLine(ns: string, raw: string, stream: Record<string, string
     /* linha não-JSON */
   }
   const level = stream.level ?? stream.detected_level ?? 'unknown';
-  return { timestamp, level: LEVELS[level] ?? level, message: String(clip(message)), labels: { service: stream.service ?? '', environment: stream.environment ?? '' }, fields };
+  return {
+    timestamp,
+    level: LEVELS[level] ?? level,
+    message: String(clip(message)),
+    labels: { service: stream.service ?? '', environment: stream.environment ?? '' },
+    fields,
+  };
 }
 
 /** Normaliza mensagens para agrupamento (remove números, ids, durações). */
@@ -110,7 +124,12 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
       const p = getProvider();
       const { start, end } = windowFrom(a, 30);
       const lines = await p.query({ service: a.service, contains: a.contains, level: a.level, start, end, limit: a.limit });
-      return { provider: p.name, resource: `logs:${a.service}`, sourceReference: exploreRef(p, a.service, start, end), data: { window: { start: start.toISOString(), end: end.toISOString() }, count: lines.length, lines } };
+      return {
+        provider: p.name,
+        resource: `logs:${a.service}`,
+        sourceReference: exploreRef(p, a.service, start, end),
+        data: { window: { start: start.toISOString(), end: end.toISOString() }, count: lines.length, lines },
+      };
     },
   });
 
@@ -156,10 +175,30 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
       ]);
       const prevCounts = new Map<string, number>();
       for (const l of prev) prevCounts.set(fingerprint(l.message), (prevCounts.get(fingerprint(l.message)) ?? 0) + 1);
-      const groups = new Map<string, { fingerprint: string; count: number; firstSeen: string; lastSeen: string; sampleMessage: string; routes: Set<string>; sampleStack?: string; errorType?: string; errorCode?: string }>();
+      const groups = new Map<
+        string,
+        {
+          fingerprint: string;
+          count: number;
+          firstSeen: string;
+          lastSeen: string;
+          sampleMessage: string;
+          routes: Set<string>;
+          sampleStack?: string;
+          errorType?: string;
+          errorCode?: string;
+        }
+      >();
       for (const l of cur) {
         const fp = fingerprint(l.message);
-        const g = groups.get(fp) ?? { fingerprint: fp, count: 0, firstSeen: l.timestamp, lastSeen: l.timestamp, sampleMessage: l.message, routes: new Set<string>() };
+        const g = groups.get(fp) ?? {
+          fingerprint: fp,
+          count: 0,
+          firstSeen: l.timestamp,
+          lastSeen: l.timestamp,
+          sampleMessage: l.message,
+          routes: new Set<string>(),
+        };
         g.count += 1;
         if (l.timestamp < g.firstSeen) g.firstSeen = l.timestamp;
         if (l.timestamp > g.lastSeen) g.lastSeen = l.timestamp;
@@ -179,7 +218,12 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
         provider: p.name,
         resource: `errors:${service}`,
         sourceReference: exploreRef(p, service, start, end),
-        data: { window: { start: start.toISOString(), end: end.toISOString() }, totalErrors: cur.length, previousWindowTotalErrors: prev.length, groups: result },
+        data: {
+          window: { start: start.toISOString(), end: end.toISOString() },
+          totalErrors: cur.length,
+          previousWindowTotalErrors: prev.length,
+          groups: result,
+        },
       };
     },
   });

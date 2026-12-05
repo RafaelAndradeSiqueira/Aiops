@@ -7,7 +7,12 @@ export function Badge({ value, kind }: { value: string; kind?: string }) {
 }
 
 export function ModeBadge({ mode, model }: { mode: string; model?: string | null }) {
-  if (mode === 'rule-based') return <span className="badge badge-mode-rule" title="Modo controlado: regras determinísticas, sem LLM. Não representa a qualidade de um modelo de IA.">modo controlado (sem LLM)</span>;
+  if (mode === 'rule-based')
+    return (
+      <span className="badge badge-mode-rule" title="Modo controlado: regras determinísticas, sem LLM. Não representa a qualidade de um modelo de IA.">
+        modo controlado (sem LLM)
+      </span>
+    );
   return <span className="badge badge-mode-llm">LLM · {model ?? mode}</span>;
 }
 

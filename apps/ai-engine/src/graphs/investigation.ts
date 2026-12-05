@@ -68,7 +68,12 @@ export function buildInvestigationGraph(deps: InvestigationDeps, checkpointer?: 
   const usage = (s: InvestigationGraphState) => deps.repo.updateUsage(s.investigationId, { ...deps.budget.snapshot(), iterations: s.iteration });
 
   const loadContext = async (s: InvestigationGraphState) => {
-    await deps.repo.publish(s.investigationId, 'investigation.started', { incidentId: s.incident.incidentId, service: s.incident.service.name, llmMode: deps.llm.mode, model: deps.llm.model });
+    await deps.repo.publish(s.investigationId, 'investigation.started', {
+      incidentId: s.incident.incidentId,
+      service: s.incident.service.name,
+      llmMode: deps.llm.mode,
+      model: deps.llm.model,
+    });
     return {};
   };
 
@@ -83,7 +88,10 @@ export function buildInvestigationGraph(deps: InvestigationDeps, checkpointer?: 
   };
 
   const fanOut = (s: InvestigationGraphState) =>
-    s.pendingTasks.map((task) => new Send('investigator', { task, iteration: s.iteration, investigationId: s.investigationId, incident: s.incident } satisfies InvestigatorInput));
+    s.pendingTasks.map(
+      (task) =>
+        new Send('investigator', { task, iteration: s.iteration, investigationId: s.investigationId, incident: s.incident } satisfies InvestigatorInput),
+    );
 
   const investigator = async (input: InvestigatorInput) => {
     const { task, iteration, investigationId, incident } = input;
@@ -100,19 +108,39 @@ export function buildInvestigationGraph(deps: InvestigationDeps, checkpointer?: 
         maxToolCalls: deps.maxToolCalls,
         onEvidence: async (e) => {
           await deps.repo.saveEvidence(investigationId, execId, e);
-          await deps.repo.publish(investigationId, 'evidence.collected', { evidenceId: e.id, agent: task.agent, tool: e.tool, status: e.status, resource: e.resource });
+          await deps.repo.publish(investigationId, 'evidence.collected', {
+            evidenceId: e.id,
+            agent: task.agent,
+            tool: e.tool,
+            status: e.status,
+            resource: e.resource,
+          });
         },
         onToolCall: (log) => deps.repo.publish(investigationId, 'agent.tool_call', { agent: task.agent, ...log }),
       });
       const status = run.result.status === 'completed' ? 'COMPLETED' : run.result.status === 'partial' ? 'PARTIAL' : 'FAILED';
       await deps.repo.agentFinished(execId, { status, result: run.result, toolCalls: run.toolCalls, tokens: deps.budget.totalTokens - tokensBefore });
-      await deps.repo.publish(investigationId, 'agent.completed', { agent: task.agent, iteration, status: run.result.status, summary: run.result.summary, findings: run.result.findings.length, droppedEvidenceRefs: run.droppedEvidenceRefs });
+      await deps.repo.publish(investigationId, 'agent.completed', {
+        agent: task.agent,
+        iteration,
+        status: run.result.status,
+        summary: run.result.summary,
+        findings: run.result.findings.length,
+        droppedEvidenceRefs: run.droppedEvidenceRefs,
+      });
       return { reports: [run.result], evidence: run.evidence };
     } catch (err) {
       const message = (err as Error).message.slice(0, 500);
       await deps.repo.agentFinished(execId, { status: 'FAILED', toolCalls: [], tokens: deps.budget.totalTokens - tokensBefore, error: message });
       await deps.repo.publish(investigationId, 'agent.failed', { agent: task.agent, iteration, error: message });
-      const failed: AgentResult = { agentName: task.agent, status: 'failed', summary: `Falha na execução: ${message}`, findings: [], suggestedNextSteps: [], needsMoreInvestigation: true };
+      const failed: AgentResult = {
+        agentName: task.agent,
+        status: 'failed',
+        summary: `Falha na execução: ${message}`,
+        findings: [],
+        suggestedNextSteps: [],
+        needsMoreInvestigation: true,
+      };
       return { reports: [failed], evidence: [] };
     }
   };
@@ -155,8 +183,13 @@ export function buildInvestigationGraph(deps: InvestigationDeps, checkpointer?: 
     const fallback = s.reports.filter((r) => r.needsMoreInvestigation && INVESTIGATORS.includes(r.agentName as InvestigatorAgentName));
     const tasks: InvestigationTask[] = requested.length
       ? requested
-      : fallback.map((r) => ({ agent: r.agentName as InvestigatorAgentName, objective: `Aprofundar a investigação. Lacunas apontadas: ${r.suggestedNextSteps.join('; ') || r.summary}`.slice(0, 1000) }));
-    const finalTasks = tasks.length ? tasks : INVESTIGATORS.map((agent) => ({ agent, objective: 'Coletar evidências adicionais que confirmem ou refutem as hipóteses atuais.' }));
+      : fallback.map((r) => ({
+          agent: r.agentName as InvestigatorAgentName,
+          objective: `Aprofundar a investigação. Lacunas apontadas: ${r.suggestedNextSteps.join('; ') || r.summary}`.slice(0, 1000),
+        }));
+    const finalTasks = tasks.length
+      ? tasks
+      : INVESTIGATORS.map((agent) => ({ agent, objective: 'Coletar evidências adicionais que confirmem ou refutem as hipóteses atuais.' }));
     const seen = new Set<string>();
     const dedup = finalTasks.filter((t) => (seen.has(t.agent) ? false : (seen.add(t.agent), true)));
     await deps.repo.publish(s.investigationId, 'investigation.reinvestigate', { iteration: s.iteration + 1, tasks: dedup, reasons: s.validationNotes });
@@ -169,7 +202,13 @@ export function buildInvestigationGraph(deps: InvestigationDeps, checkpointer?: 
     await deps.repo.publish(s.investigationId, 'diagnosis.ready', { diagnosis: s.diagnosis });
     const draft = await planRecovery(deps.llm, s.incident, s.diagnosis!, registry);
     const ref = await deps.repo.createRecoveryPlan({ investigationId: s.investigationId, draft });
-    await deps.repo.publish(s.investigationId, 'recovery.plan_ready', { planId: ref.planId, version: ref.version, planHash: ref.planHash, riskLevel: draft.riskLevel, steps: draft.steps });
+    await deps.repo.publish(s.investigationId, 'recovery.plan_ready', {
+      planId: ref.planId,
+      version: ref.version,
+      planHash: ref.planHash,
+      riskLevel: draft.riskLevel,
+      steps: draft.steps,
+    });
     return { recoveryPlan: ref };
   };
 
@@ -184,7 +223,11 @@ export function buildInvestigationGraph(deps: InvestigationDeps, checkpointer?: 
   };
 
   const finalize = async (s: InvestigationGraphState) => {
-    await deps.repo.saveDiagnosis(s.investigationId, s.diagnosis ? { ...s.diagnosis, conclusive: false } : null, 'Investigação inconclusiva: evidências insuficientes para um diagnóstico confiável.');
+    await deps.repo.saveDiagnosis(
+      s.investigationId,
+      s.diagnosis ? { ...s.diagnosis, conclusive: false } : null,
+      'Investigação inconclusiva: evidências insuficientes para um diagnóstico confiável.',
+    );
     await usage(s);
     return { outcome: 'inconclusive' as const };
   };

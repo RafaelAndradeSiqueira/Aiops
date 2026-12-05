@@ -1,6 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { decryptJson, decryptSecret, encryptJson, encryptSecret } from '@aiops/database';
-import { integrationAllowedHosts, isAllowedHealthUrl, isAllowedIntegrationUrl, recoveryOperationSchema, validatePostgresConnectionString } from '@aiops/shared-schemas';
+import {
+  integrationAllowedHosts,
+  isAllowedHealthUrl,
+  isAllowedIntegrationUrl,
+  recoveryOperationSchema,
+  validatePostgresConnectionString,
+} from '@aiops/shared-schemas';
 import { describe, expect, it } from 'vitest';
 
 describe('Catálogo fechado de operações de recuperação', () => {

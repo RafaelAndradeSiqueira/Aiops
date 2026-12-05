@@ -56,12 +56,21 @@ export interface Diagnosis {
  */
 export interface EngineRepository {
   agentStarted(input: { investigationId: string; agent: string; iteration: number; objective: string }): Promise<string>;
-  agentFinished(executionId: string, input: { status: 'COMPLETED' | 'PARTIAL' | 'FAILED'; result?: AgentResult; toolCalls: ToolCallLog[]; tokens: number; error?: string }): Promise<void>;
+  agentFinished(
+    executionId: string,
+    input: { status: 'COMPLETED' | 'PARTIAL' | 'FAILED'; result?: AgentResult; toolCalls: ToolCallLog[]; tokens: number; error?: string },
+  ): Promise<void>;
   saveEvidence(investigationId: string, executionId: string | null, e: EvidenceRecord): Promise<void>;
   savePlan(investigationId: string, plan: unknown): Promise<void>;
   saveHypotheses(investigationId: string, iteration: number, hyps: RankedHypothesis[]): Promise<void>;
   saveDiagnosis(investigationId: string, diagnosis: Diagnosis | null, summary: string): Promise<void>;
-  createRecoveryPlan(input: { investigationId: string; draft: RecoveryPlanDraft }): Promise<{ planId: string; version: number; planHash: string; serviceId: string; environment: string }>;
-  updateUsage(investigationId: string, usage: { llmCalls: number; toolCalls: number; totalTokens: number; costUsd: number | null; iterations: number }): Promise<void>;
+  createRecoveryPlan(input: {
+    investigationId: string;
+    draft: RecoveryPlanDraft;
+  }): Promise<{ planId: string; version: number; planHash: string; serviceId: string; environment: string }>;
+  updateUsage(
+    investigationId: string,
+    usage: { llmCalls: number; toolCalls: number; totalTokens: number; costUsd: number | null; iterations: number },
+  ): Promise<void>;
   publish(investigationId: string, type: InvestigationEventType, data: Record<string, unknown>): Promise<void>;
 }

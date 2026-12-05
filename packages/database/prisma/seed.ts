@@ -28,7 +28,14 @@ async function member(organizationId: string, userId: string, role: Role) {
   });
 }
 
-async function integration(organizationId: string, projectId: string, provider: 'PROMETHEUS' | 'LOKI' | 'POSTGRES' | 'LAB_DEPLOYMENTS' | 'LAB_RECOVERY' | 'GITHUB' | 'SENTRY', name: string, cfg: Record<string, string>, secrets?: Record<string, string>) {
+async function integration(
+  organizationId: string,
+  projectId: string,
+  provider: 'PROMETHEUS' | 'LOKI' | 'POSTGRES' | 'LAB_DEPLOYMENTS' | 'LAB_RECOVERY' | 'GITHUB' | 'SENTRY',
+  name: string,
+  cfg: Record<string, string>,
+  secrets?: Record<string, string>,
+) {
   const secretsEncrypted = secrets ? encryptJson(secrets, key!) : null;
   await prisma.integration.upsert({
     where: { organizationId_name: { organizationId, name } },
@@ -60,20 +67,43 @@ async function main() {
   const demoUrl = process.env.DEMO_API_URL ?? 'http://localhost:4000';
   await prisma.service.upsert({
     where: { projectId_name_environment: { projectId: project.id, name: 'demo-api', environment: 'lab' } },
-    create: { organizationId: lab.id, projectId: project.id, name: 'demo-api', environment: 'lab', description: 'API de e-commerce do laboratório', telemetry: { prometheusJob: 'demo-api', lokiService: 'demo-api' }, healthUrl: `${demoUrl}/health` },
+    create: {
+      organizationId: lab.id,
+      projectId: project.id,
+      name: 'demo-api',
+      environment: 'lab',
+      description: 'API de e-commerce do laboratório',
+      telemetry: { prometheusJob: 'demo-api', lokiService: 'demo-api' },
+      healthUrl: `${demoUrl}/health`,
+    },
     update: { telemetry: { prometheusJob: 'demo-api', lokiService: 'demo-api' }, healthUrl: `${demoUrl}/health` },
   });
 
   await integration(lab.id, project.id, 'PROMETHEUS', 'Prometheus (lab)', { url: process.env.PROMETHEUS_URL ?? 'http://localhost:9090' });
   await integration(lab.id, project.id, 'LOKI', 'Loki (lab)', { url: process.env.LOKI_URL ?? 'http://localhost:3100' });
-  if (process.env.LAB_READONLY_DATABASE_URL) await integration(lab.id, project.id, 'POSTGRES', 'Postgres do lab (read-only)', {}, { connectionString: process.env.LAB_READONLY_DATABASE_URL });
+  if (process.env.LAB_READONLY_DATABASE_URL)
+    await integration(lab.id, project.id, 'POSTGRES', 'Postgres do lab (read-only)', {}, { connectionString: process.env.LAB_READONLY_DATABASE_URL });
   await integration(lab.id, project.id, 'LAB_DEPLOYMENTS', 'Deployments (lab)', { url: demoUrl });
-  if (process.env.LAB_ADMIN_TOKEN) await integration(lab.id, project.id, 'LAB_RECOVERY', 'Recuperação (lab)', { url: demoUrl }, { adminToken: process.env.LAB_ADMIN_TOKEN });
-  if (process.env.GITHUB_TOKEN && process.env.GITHUB_REPO) await integration(lab.id, project.id, 'GITHUB', 'GitHub', { repo: process.env.GITHUB_REPO }, { token: process.env.GITHUB_TOKEN });
-  if (process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT) await integration(lab.id, project.id, 'SENTRY', 'Sentry', { org: process.env.SENTRY_ORG, project: process.env.SENTRY_PROJECT }, { token: process.env.SENTRY_AUTH_TOKEN });
+  if (process.env.LAB_ADMIN_TOKEN)
+    await integration(lab.id, project.id, 'LAB_RECOVERY', 'Recuperação (lab)', { url: demoUrl }, { adminToken: process.env.LAB_ADMIN_TOKEN });
+  if (process.env.GITHUB_TOKEN && process.env.GITHUB_REPO)
+    await integration(lab.id, project.id, 'GITHUB', 'GitHub', { repo: process.env.GITHUB_REPO }, { token: process.env.GITHUB_TOKEN });
+  if (process.env.SENTRY_AUTH_TOKEN && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT)
+    await integration(
+      lab.id,
+      project.id,
+      'SENTRY',
+      'Sentry',
+      { org: process.env.SENTRY_ORG, project: process.env.SENTRY_PROJECT },
+      { token: process.env.SENTRY_AUTH_TOKEN },
+    );
 
   // Projeto da outra organização (usado para provar isolamento multi-tenant)
-  await prisma.project.upsert({ where: { organizationId_name: { organizationId: other.id, name: 'Projeto Secreto' } }, create: { organizationId: other.id, name: 'Projeto Secreto' }, update: {} });
+  await prisma.project.upsert({
+    where: { organizationId_name: { organizationId: other.id, name: 'Projeto Secreto' } },
+    create: { organizationId: other.id, name: 'Projeto Secreto' },
+    update: {},
+  });
 
   console.log(`Seed concluído. Organizações: ${lab.slug}, ${other.slug}. Usuários: owner/admin/responder/viewer@aiops.local, outsider@outra.local`);
 }

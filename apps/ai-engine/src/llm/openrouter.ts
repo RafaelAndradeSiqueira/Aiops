@@ -61,7 +61,9 @@ export class OpenRouterLlmClient implements LlmClient {
 
   async chat(messages: ChatMessage[], tools: ToolSpec[], ctx: CallContext) {
     const bound = tools.length
-      ? this.chatModel.bindTools(tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.parameters } })))
+      ? this.chatModel.bindTools(
+          tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.parameters } })),
+        )
       : this.chatModel;
     const res = (await bound.invoke(toLangChain(messages), { runName: `${ctx.agent}:${ctx.purpose}`, tags: [ctx.agent], metadata: ctx.meta })) as AIMessage;
     const content = typeof res.content === 'string' ? res.content : JSON.stringify(res.content);
@@ -84,7 +86,12 @@ export class OpenRouterLlmClient implements LlmClient {
     const usage = usageOf(res.raw);
     const parsed = schema.safeParse(res.parsed);
     if (!parsed.success) {
-      const err = new Error(`Saída estruturada inválida (${name}): ${parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+      const err = new Error(
+        `Saída estruturada inválida (${name}): ${parsed.error.issues
+          .slice(0, 5)
+          .map((i) => `${i.path.join('.')}: ${i.message}`)
+          .join('; ')}`,
+      );
       (err as Error & { usage?: Usage }).usage = usage;
       throw err;
     }

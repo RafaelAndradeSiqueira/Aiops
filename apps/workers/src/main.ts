@@ -60,11 +60,22 @@ const engine = new InvestigationEngine({
   embeddings,
   approvalTtlMinutes: env.APPROVAL_TTL_MINUTES,
   verification: { attempts: env.VERIFICATION_ATTEMPTS, intervalMs: env.VERIFICATION_INTERVAL_MS },
-  ...(env.LLM_PRICE_PER_MTOK_INPUT !== undefined && env.LLM_PRICE_PER_MTOK_OUTPUT !== undefined ? { pricePerMTok: { input: env.LLM_PRICE_PER_MTOK_INPUT, output: env.LLM_PRICE_PER_MTOK_OUTPUT } } : {}),
+  ...(env.LLM_PRICE_PER_MTOK_INPUT !== undefined && env.LLM_PRICE_PER_MTOK_OUTPUT !== undefined
+    ? { pricePerMTok: { input: env.LLM_PRICE_PER_MTOK_INPUT, output: env.LLM_PRICE_PER_MTOK_OUTPUT } }
+    : {}),
   onRecovered: async (info) => {
     // Indexação na memória (só incidentes resolvidos e verificados) e checagem de estabilidade tardia.
-    await queues.embeddings.add('index', { incidentId: info.incidentId }, { jobId: `embed-${info.incidentId}`, attempts: 3, backoff: { type: 'exponential', delay: 5000 } });
-    await queues.verification.add('stability', info, { jobId: `stability-${info.planId}`, delay: env.STABILITY_CHECK_DELAY_MS, attempts: 3, backoff: { type: 'exponential', delay: 10_000 } });
+    await queues.embeddings.add(
+      'index',
+      { incidentId: info.incidentId },
+      { jobId: `embed-${info.incidentId}`, attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+    );
+    await queues.verification.add('stability', info, {
+      jobId: `stability-${info.planId}`,
+      delay: env.STABILITY_CHECK_DELAY_MS,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 10_000 },
+    });
   },
 });
 
@@ -78,7 +89,11 @@ function worker<T>(name: string, concurrency: number, handler: (job: Job<T>) => 
     logger.warn({ queue: name, jobId: job?.id, attempt: job?.attemptsMade, error: err.message }, 'job falhou');
     // Dead-letter: tentativas esgotadas (ou erro irrecuperável) ficam registradas para análise.
     if (job && (err instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1))) {
-      await queues.deadLetter.add('dead', { queue: name, jobId: job.id, name: job.name, data: job.data, error: err.message.slice(0, 1000), failedAt: new Date().toISOString() }, { jobId: `dlq-${name}-${job.id}`, removeOnComplete: false });
+      await queues.deadLetter.add(
+        'dead',
+        { queue: name, jobId: job.id, name: job.name, data: job.data, error: err.message.slice(0, 1000), failedAt: new Date().toISOString() },
+        { jobId: `dlq-${name}-${job.id}`, removeOnComplete: false },
+      );
     }
   });
   w.on('error', (err) => logger.error({ queue: name, error: err.message }, 'erro no worker'));
@@ -106,7 +121,12 @@ worker<{ organizationId: string; incidentId: string; investigationId: string; pl
   const { organizationId, incidentId, investigationId } = job.data;
   const incident = await prisma.incident.findFirstOrThrow({ where: { id: incidentId, organizationId }, include: { service: true } });
   const rows = await prisma.integration.findMany({ where: { organizationId } });
-  const integrations: ResolvedIntegration[] = rows.map((r) => ({ id: r.id, provider: r.provider, config: (r.config ?? {}) as Record<string, unknown>, secrets: decryptJson(r.secretsEncrypted, env.ENCRYPTION_KEY) }));
+  const integrations: ResolvedIntegration[] = rows.map((r) => ({
+    id: r.id,
+    provider: r.provider,
+    config: (r.config ?? {}) as Record<string, unknown>,
+    secrets: decryptJson(r.secretsEncrypted, env.ENCRYPTION_KEY),
+  }));
   const job_ = ((incident.service.telemetry ?? {}) as { prometheusJob?: string }).prometheusJob ?? incident.service.name;
   const servers = buildReadServers(integrations, [job_]).filter((s) => s.name === 'observability');
   if (!servers.length) return { skipped: 'sem integração Prometheus' };
@@ -118,9 +138,33 @@ worker<{ organizationId: string; incidentId: string; investigationId: string; pl
     const p95 = metrics.p95_latency_seconds?.avg ?? null;
     const stable = envelope.status === 'ok' && errorRate !== null && errorRate < 0.05 && (p95 === null || p95 < 1.5);
     const data = { status: envelope.status, errorRate, p95Seconds: p95, stable } as Prisma.InputJsonValue;
-    await prisma.incidentHistory.create({ data: { organizationId, incidentId, eventType: 'verification.stability', message: stable ? 'Verificação de estabilidade pós-recuperação: estável' : 'Verificação de estabilidade pós-recuperação: NÃO estável — revisar', data } });
-    await prisma.auditLog.create({ data: { organizationId, actorType: 'SYSTEM', actorId: 'verification-worker', action: 'recovery.stability_check', resourceType: 'incident', resourceId: incidentId, data } });
-    await publish({ type: 'verification.stability', investigationId, organizationId, at: new Date().toISOString(), data: { errorRate, p95Seconds: p95, stable } });
+    await prisma.incidentHistory.create({
+      data: {
+        organizationId,
+        incidentId,
+        eventType: 'verification.stability',
+        message: stable ? 'Verificação de estabilidade pós-recuperação: estável' : 'Verificação de estabilidade pós-recuperação: NÃO estável — revisar',
+        data,
+      },
+    });
+    await prisma.auditLog.create({
+      data: {
+        organizationId,
+        actorType: 'SYSTEM',
+        actorId: 'verification-worker',
+        action: 'recovery.stability_check',
+        resourceType: 'incident',
+        resourceId: incidentId,
+        data,
+      },
+    });
+    await publish({
+      type: 'verification.stability',
+      investigationId,
+      organizationId,
+      at: new Date().toISOString(),
+      data: { errorRate, p95Seconds: p95, stable },
+    });
     return { stable, errorRate, p95 };
   } finally {
     await hub.close();
@@ -138,7 +182,13 @@ worker<{ incidentId: string }>(QUEUES.embeddings, 2, async (job) => indexResolve
 const recoveryQueue = new Queue(QUEUES.recovery, { connection });
 async function reconcileDecisions() {
   const stuck = await prisma.approval.findMany({
-    where: { status: { in: ['APPROVED', 'REJECTED'] }, decidedById: { not: null }, executedAt: null, recoveryPlan: { status: { in: ['PENDING_APPROVAL', 'APPROVED'] } }, decidedAt: { lt: new Date(Date.now() - 30_000) } },
+    where: {
+      status: { in: ['APPROVED', 'REJECTED'] },
+      decidedById: { not: null },
+      executedAt: null,
+      recoveryPlan: { status: { in: ['PENDING_APPROVAL', 'APPROVED'] } },
+      decidedAt: { lt: new Date(Date.now() - 30_000) },
+    },
     select: { id: true, recoveryPlanId: true, status: true, decidedById: true },
     take: 50,
   });
@@ -146,14 +196,24 @@ async function reconcileDecisions() {
     const jobId = `decision-${a.id}`;
     const existing = await recoveryQueue.getJob(jobId);
     if (existing) continue;
-    await recoveryQueue.add('decision', { planId: a.recoveryPlanId, approvalId: a.id, decision: a.status, decidedById: a.decidedById }, { jobId, attempts: 3, backoff: { type: 'exponential', delay: 5000 } });
+    await recoveryQueue.add(
+      'decision',
+      { planId: a.recoveryPlanId, approvalId: a.id, decision: a.status, decidedById: a.decidedById },
+      { jobId, attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
+    );
     logger.warn({ approvalId: a.id }, 'decisão sem job reconciliada (re-enfileirada)');
   }
 }
-const reconcileTimer = setInterval(() => void reconcileDecisions().catch((err: Error) => logger.error({ error: err.message }, 'falha na reconciliação')), 60_000);
+const reconcileTimer = setInterval(
+  () => void reconcileDecisions().catch((err: Error) => logger.error({ error: err.message }, 'falha na reconciliação')),
+  60_000,
+);
 void reconcileDecisions().catch(() => undefined);
 
-logger.info({ queues: [QUEUES.investigation, QUEUES.recovery, QUEUES.verification, QUEUES.embeddings], llmMode: llmEnv.LLM_MODE, langsmith: tracing.enabled }, 'Workers prontos');
+logger.info(
+  { queues: [QUEUES.investigation, QUEUES.recovery, QUEUES.verification, QUEUES.embeddings], llmMode: llmEnv.LLM_MODE, langsmith: tracing.enabled },
+  'Workers prontos',
+);
 
 async function shutdown(signal: string) {
   logger.info({ signal }, 'Encerrando workers');
