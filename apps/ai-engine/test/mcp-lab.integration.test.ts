@@ -36,9 +36,21 @@ describe('MCP servers contra o laboratório real', () => {
   });
 
   it('observability: bloqueia consulta de serviço fora do escopo da organização', async () => {
-    const { envelope } = await hub.call('observability__query_metrics', { promql: 'up{job="outro-servico"}' });
-    expect(envelope.status).toBe('error');
-    expect(envelope.message).toMatch(/fora do escopo/);
+    const attempts = [
+      'up{job="outro-servico"}',
+      'up{job=~".+"}',
+      'up{job!="demo-api"}',
+      'up{job="demo-api"} or up{job="outro-servico"}',
+      'up # job="demo-api"',
+      'label_replace(up, "job", "demo-api", "", "")',
+    ];
+    for (const promql of attempts) {
+      const { envelope } = await hub.call('observability__query_metrics', { promql });
+      expect(envelope.status, promql).toBe('error');
+      expect(envelope.message, promql).toMatch(/seletor|escopo/);
+    }
+    const ok = await hub.call('observability__query_metrics', { promql: 'up{job="demo-api"}' });
+    expect(ok.envelope.status).toBe('ok');
   });
 
   it('observability: compare_metric_windows e availability', async () => {

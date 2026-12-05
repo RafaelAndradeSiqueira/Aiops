@@ -50,3 +50,21 @@ export interface ToolEnvelope<T = unknown> {
   data: T | null;
   message?: string;
 }
+
+/**
+ * Proteção contra SSRF no health check: apenas http/https e hosts explicitamente
+ * permitidos (HEALTHCHECK_ALLOWED_HOSTS). Validado ao salvar e antes de cada requisição.
+ */
+export function isAllowedHealthUrl(raw: string, allowedHosts: readonly string[]): boolean {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  if (u.username || u.password) return false;
+  return allowedHosts.map((h) => h.trim().toLowerCase()).includes(u.hostname.toLowerCase());
+}
+
+export const healthAllowedHosts = (env: string | undefined) => (env ?? 'localhost,127.0.0.1').split(',').map((h) => h.trim()).filter(Boolean);

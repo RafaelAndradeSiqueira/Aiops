@@ -2,6 +2,7 @@ import { Command, type BaseCheckpointSaver } from '@langchain/langgraph';
 import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
 import { decryptJson, type PrismaClient } from '@aiops/database';
 import type { LlmEnv } from '@aiops/config';
+import { healthAllowedHosts, isAllowedHealthUrl } from '@aiops/shared-schemas';
 import type { IncidentContext } from './agents/prompts.js';
 import { approvalThreadId, buildApprovalGraph, type HumanDecision } from './graphs/approval.js';
 import { buildInvestigationGraph, type PlanRef } from './graphs/investigation.js';
@@ -57,8 +58,9 @@ export class InvestigationEngine {
       verification: this.o.verification ?? { attempts: 8, intervalMs: 15_000 },
       onRecovered: this.o.onRecovered,
       healthCheck: async (url) => {
+        if (!isAllowedHealthUrl(url, healthAllowedHosts(process.env.HEALTHCHECK_ALLOWED_HOSTS))) return false;
         try {
-          const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+          const res = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'manual' });
           const body = (await res.json().catch(() => ({}))) as { status?: string };
           return res.ok && (body.status === undefined || body.status === 'ok');
         } catch {

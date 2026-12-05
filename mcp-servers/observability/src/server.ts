@@ -5,6 +5,8 @@ export interface MetricsProvider {
   readonly name: string;
   instant(query: string, at?: Date): Promise<Array<{ labels: Record<string, string>; value: number }>>;
   range(query: string, start: Date, end: Date, stepSeconds: number): Promise<Array<{ labels: Record<string, string>; points: Array<[string, number]> }>>;
+  /** AST da consulta (usado para validar o escopo de tenant). */
+  parse(query: string): Promise<unknown>;
   baseUrl: string;
 }
 
@@ -34,6 +36,14 @@ export class PrometheusProvider implements MetricsProvider {
     return res.data.result.map((r) => ({ labels: r.metric, value: Number(r.value[1]) }));
   }
 
+  async parse(query: string) {
+    const url = new URL('/api/v1/parse_query', this.baseUrl);
+    url.searchParams.set('query', query);
+    const res = await httpJson<{ status: string; data: unknown; error?: string }>(url.toString(), { headers: this.headers() });
+    if (res.status !== 'success') throw new Error(res.error ?? 'Consulta PromQL inválida');
+    return res.data;
+  }
+
   async range(query: string, start: Date, end: Date, stepSeconds: number) {
     const url = new URL('/api/v1/query_range', this.baseUrl);
     url.searchParams.set('query', query);
@@ -51,13 +61,39 @@ export class PrometheusProvider implements MetricsProvider {
 
 const round = (v: number) => (Number.isFinite(v) ? Math.round(v * 10_000) / 10_000 : v);
 
-/** PromQL só pode referenciar serviços permitidos (via label job/service). */
-export function assertQueryScope(promql: string) {
+interface Matcher {
+  name: string;
+  type: string;
+  value: string;
+}
+
+/** Coleta todos os seletores (vector/matrix) do AST retornado por /api/v1/parse_query. */
+export function collectSelectors(node: unknown, out: Matcher[][] = []): Matcher[][] {
+  if (Array.isArray(node)) {
+    for (const n of node) collectSelectors(n, out);
+  } else if (node && typeof node === 'object') {
+    const o = node as Record<string, unknown>;
+    if (Array.isArray(o.matchers)) out.push(o.matchers as Matcher[]);
+    for (const [k, v] of Object.entries(o)) if (k !== 'matchers') collectSelectors(v, out);
+  }
+  return out;
+}
+
+/**
+ * Isolamento multi-tenant de PromQL: a consulta é analisada pelo PARSER do próprio
+ * Prometheus (não por regex) e TODO seletor precisa de um matcher de igualdade
+ * exata job="<permitido>" ou service="<permitido>". Matchers =~, != e !~ nesses
+ * labels não concedem escopo.
+ */
+export async function assertQueryScope(promql: string, provider: MetricsProvider) {
   const allowed = allowedServices();
   if (!allowed) return;
-  const matchers = [...promql.matchAll(/\b(job|service)\s*=~?\s*"([^"]+)"/g)].map((m) => m[2]!);
-  if (matchers.length === 0) throw new ScopeError('A consulta deve filtrar por job="<serviço>" ou service="<serviço>"');
-  for (const v of matchers) if (!allowed.has(v)) throw new ScopeError(`Serviço "${v}" fora do escopo desta organização`);
+  const selectors = collectSelectors(await provider.parse(promql));
+  if (selectors.length === 0) throw new ScopeError('A consulta deve conter ao menos um seletor de métrica filtrado por serviço');
+  for (const matchers of selectors) {
+    const scoped = matchers.some((m) => (m.name === 'job' || m.name === 'service') && m.type === '=' && allowed.has(m.value));
+    if (!scoped) throw new ScopeError('Todo seletor deve filtrar por job="<serviço>" ou service="<serviço>" (igualdade exata) de um serviço desta organização');
+  }
 }
 
 function summarize(points: Array<[string, number]>) {
@@ -101,8 +137,8 @@ export function createObservabilityServer(env: NodeJS.ProcessEnv = process.env, 
       end: z.string().datetime().optional(),
     },
     handler: async ({ promql, rangeMinutes, stepSeconds, end }) => {
-      assertQueryScope(promql);
       const p = getProvider();
+      await assertQueryScope(promql, p);
       if (!rangeMinutes) {
         const result = await p.instant(promql, end ? new Date(end) : undefined);
         return { provider: p.name, resource: 'query', sourceReference: ref(p, promql), data: { query: promql, result: result.slice(0, 50) } };
@@ -175,8 +211,8 @@ export function createObservabilityServer(env: NodeJS.ProcessEnv = process.env, 
       baselineOffsetMinutes: z.number().int().min(5).max(10080).default(60),
     },
     handler: async ({ promql, windowMinutes, baselineOffsetMinutes }) => {
-      assertQueryScope(promql);
       const p = getProvider();
+      await assertQueryScope(promql, p);
       const now = new Date();
       const curStart = new Date(now.getTime() - windowMinutes * 60_000);
       const baseEnd = new Date(now.getTime() - baselineOffsetMinutes * 60_000);
