@@ -1,0 +1,40 @@
+{
+  "name": "aiops-commander",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter \"./packages/**\" --filter \"./mcp-servers/**\" --filter \"./apps/**\" run build",
+    "typecheck": "pnpm -r run typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm -r run test",
+    "test:e2e": "pnpm --filter @aiops/web run test:e2e",
+    "db:generate": "pnpm --filter @aiops/database run generate",
+    "db:migrate": "pnpm --filter @aiops/database run migrate:deploy",
+    "db:migrate:dev": "pnpm --filter @aiops/database run migrate:dev",
+    "db:seed": "pnpm --filter @aiops/database run seed",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "dev:api": "pnpm --filter @aiops/api run dev",
+    "dev:workers": "pnpm --filter @aiops/workers run dev",
+    "dev:web": "pnpm --filter @aiops/web run dev",
+    "dev:demo": "pnpm --filter @aiops/demo-api run dev",
+    "eval": "pnpm --filter @aiops/ai-engine run eval"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.10.1",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "tsx": "^4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

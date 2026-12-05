@@ -1,0 +1,52 @@
+import type { InvestigatorAgentName } from './agents.js';
+
+/** Servidores MCP de leitura usados pelos agentes investigadores. */
+export const READ_MCP_SERVERS = ['observability', 'logs', 'github', 'sentry', 'database', 'deployment'] as const;
+export type ReadMcpServer = (typeof READ_MCP_SERVERS)[number];
+
+/** Nome qualificado `servidor__ferramenta` (compatível com nomes de tools de LLM). */
+export const qualifiedToolName = (server: string, tool: string) => `${server}__${tool}`;
+
+export const MCP_TOOLS: Record<ReadMcpServer, readonly string[]> = {
+  observability: ['query_metrics', 'get_service_metrics', 'compare_metric_windows', 'get_service_availability'],
+  logs: ['search_logs', 'get_log_context', 'aggregate_errors'],
+  github: ['get_recent_commits', 'get_commit_changes', 'get_pull_request', 'get_recent_deployments'],
+  sentry: ['get_error_details', 'search_issues', 'get_issue_events'],
+  database: ['get_connection_stats', 'get_slow_queries', 'get_database_metrics', 'get_database_locks'],
+  deployment: ['get_deployment_history', 'get_deployment_details', 'compare_deployments'],
+};
+
+/**
+ * Permissões de ferramentas por agente. Agentes compartilham servidores MCP, mas cada
+ * agente só enxerga as ferramentas da sua allowlist. Nenhuma ferramenta de escrita
+ * (Recovery MCP) é exposta a agentes LLM.
+ */
+export const AGENT_TOOL_ALLOWLIST: Record<InvestigatorAgentName, readonly string[]> = {
+  log_analyst: [
+    qualifiedToolName('logs', 'search_logs'),
+    qualifiedToolName('logs', 'get_log_context'),
+    qualifiedToolName('logs', 'aggregate_errors'),
+    qualifiedToolName('sentry', 'search_issues'),
+    qualifiedToolName('sentry', 'get_error_details'),
+    qualifiedToolName('sentry', 'get_issue_events'),
+  ],
+  metrics_analyst: MCP_TOOLS.observability.map((t) => qualifiedToolName('observability', t)),
+  deployment_analyst: [
+    ...MCP_TOOLS.deployment.map((t) => qualifiedToolName('deployment', t)),
+    ...MCP_TOOLS.github.map((t) => qualifiedToolName('github', t)),
+  ],
+  database_analyst: [
+    ...MCP_TOOLS.database.map((t) => qualifiedToolName('database', t)),
+    qualifiedToolName('observability', 'query_metrics'),
+  ],
+};
+
+/** Envelope padrão de saída de todas as ferramentas MCP. */
+export interface ToolEnvelope<T = unknown> {
+  status: 'ok' | 'not_configured' | 'error';
+  provider: string;
+  resource: string;
+  sourceReference: string;
+  data: T | null;
+  message?: string;
+}
