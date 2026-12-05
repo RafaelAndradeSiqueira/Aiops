@@ -29,6 +29,7 @@ const TOOL_SEQUENCES: Record<string, (service: string) => Array<{ name: string; 
   metrics_analyst: (service) => [
     { name: 'observability__get_service_metrics', args: { service, windowMinutes: 10 } },
     { name: 'observability__query_metrics', args: { promql: `sum by (result) (rate(cache_requests_total{job="${service}"}[5m]))` } },
+    { name: 'observability__query_metrics', args: { promql: `sum by (route, status) (rate(http_requests_total{job="${service}",status=~"4..|5.."}[5m]))` } },
   ],
   deployment_analyst: () => [{ name: 'deployment__get_deployment_history', args: { limit: 5 } }],
   database_analyst: () => [
@@ -49,7 +50,10 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
     const d = e.data as Record<string, unknown> | null;
     if (!d) continue;
     if (e.resource.startsWith('errors:')) {
-      for (const g of (d.groups as Array<{ sampleMessage: string; count: number; routes: string[]; firstSeen: string; previousWindowCount: number }>) ?? []) {
+      const windowEnd = Date.parse(String(get(d, 'window.end') ?? '')) || Date.now();
+      for (const g of (d.groups as Array<{ sampleMessage: string; count: number; routes: string[]; firstSeen: string; lastSeen?: string; previousWindowCount: number }>) ?? []) {
+        // Erro que parou de ocorrer antes do fim da janela não é sinal do incidente ativo.
+        if (g.lastSeen && windowEnd - Date.parse(g.lastSeen) > 3 * 60_000) continue;
         const m = g.sampleMessage;
         const where = `${g.count} ocorrências em ${g.routes.join(', ') || 'rotas não identificadas'} (janela anterior: ${g.previousWindowCount})`;
         if (/deadlock/i.test(m)) add(e, 'database_lock', 'Deadlocks em transações', `Erros "deadlock detected": ${where}`, 2);
@@ -84,6 +88,13 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
       const hit = res.find((r) => r.labels.result === 'hit')?.value ?? 0;
       const miss = res.find((r) => r.labels.result === 'miss')?.value ?? 0;
       if (miss > 0 && hit / (hit + miss) < 0.2) add(e, 'latency_degradation', 'Cache do catálogo ineficaz', `Taxa de acerto do cache ${((hit / (hit + miss)) * 100).toFixed(1)}% (${miss.toFixed(2)} misses/s)`, 2);
+    }
+    if (e.resource === 'query' && /http_requests_total/.test(String(d.query)) && /status=~/.test(String(d.query))) {
+      const byStatus: Record<string, HypothesisCategory> = { '409': 'database_lock', '503': 'connection_pool_exhaustion', '504': 'dependency_failure', '500': 'application_error' };
+      for (const r of (d.result as Array<{ labels: { route?: string; status?: string }; value: number }>) ?? []) {
+        const cat = byStatus[r.labels.status ?? ''];
+        if (cat && r.value >= 0.05) add(e, cat, `HTTP ${r.labels.status} em ${r.labels.route}`, `${r.value.toFixed(2)} respostas ${r.labels.status}/s em ${r.labels.route} (média de 5 min)`, 1);
+      }
     }
     if (e.resource === 'deployments') {
       const items = (d.items as Array<{ version: string; minutesAgo: number; changedFiles: string[]; active: boolean; kind: string }>) ?? [];
@@ -135,7 +146,8 @@ function rootCause(evidence: readonly Ev[]): RootCauseAnalysis {
   const groups = new Map<HypothesisCategory, Signal[]>();
   for (const s of signals) {
     // Erro de aplicação que surge logo após um deploy recente é tratado como regressão de deploy.
-    const cat = s === rangeError && deploy ? 'deployment_regression' : s.category;
+    // (inclui as respostas 500 medidas, que são o mesmo sintoma).
+    const cat = deploy && rangeError && s.category === 'application_error' ? 'deployment_regression' : s.category;
     groups.set(cat, [...(groups.get(cat) ?? []), s]);
   }
   if (!deploy) groups.delete('deployment_regression');
