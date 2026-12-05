@@ -139,11 +139,15 @@ export class IntegrationsController {
     const current = await this.find(ctx, id);
     const currentConfig = (current.config ?? {}) as Record<string, string>;
     const endpointChanged = Object.entries(dto.config ?? {}).some(([k, v]) => k.toLowerCase().includes('url') && currentConfig[k] !== v);
-    // Trocar o endpoint sem reenviar os segredos permitiria redirecionar tokens existentes para outro host.
-    if (endpointChanged && SPEC[current.provider].secrets.length && current.secretsEncrypted && !dto.secrets) {
-      throw new BadRequestException('Ao alterar URLs da integração, reenvie os segredos (eles não são reaproveitados para um novo endpoint)');
+    // Trocar o endpoint exige reenviar TODOS os segredos já configurados; eles substituem os antigos
+    // (sem mescla), para que tokens existentes nunca sejam redirecionados a um novo host.
+    const existingSecrets = decryptJson(current.secretsEncrypted, env.ENCRYPTION_KEY);
+    const incoming = pick(current.provider, 'secrets', dto.secrets);
+    if (endpointChanged) {
+      const missing = Object.keys(existingSecrets).filter((k) => !incoming?.[k]);
+      if (missing.length) throw new BadRequestException(`Ao alterar URLs da integração, reenvie os segredos: ${missing.join(', ')}`);
     }
-    const secrets = dto.secrets ? { ...decryptJson(current.secretsEncrypted, env.ENCRYPTION_KEY), ...pick(current.provider, 'secrets', dto.secrets) } : undefined;
+    const secrets = incoming ? (endpointChanged ? incoming : { ...existingSecrets, ...incoming }) : undefined;
     const row = await this.prisma.client.integration.update({
       where: { id: current.id },
       data: { ...(dto.config ? { config: pick(current.provider, 'config', dto.config) } : {}), ...(secrets ? { secretsEncrypted: encryptJson(secrets, env.ENCRYPTION_KEY) } : {}), status: 'UNKNOWN' },
