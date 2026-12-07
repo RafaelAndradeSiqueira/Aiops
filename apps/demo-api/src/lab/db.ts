@@ -6,14 +6,9 @@ const POOL_MAX = Number(process.env.LAB_DB_POOL_MAX ?? 10);
 const guardedClients = new WeakSet<pg.PoolClient>();
 
 export interface DatabaseOptions {
-  /** Pool administrativo (flags, deployments, recuperação) separado do pool da aplicação. */
   admin?: boolean;
 }
 
-/**
- * Gerencia o pool de conexões do serviço. O pool pode ser recriado pela operação
- * de recuperação `reset_connection_pool` (conexões vazadas são descartadas).
- */
 export class Database {
   private pool: pg.Pool;
   private generation = 0;
@@ -77,13 +72,9 @@ export class Database {
     }
   }
 
-  /** Obtém um cliente dedicado (para transações ou para simular vazamento). */
   async connect(): Promise<pg.PoolClient> {
     try {
       const client = await this.pool.connect();
-      // Clientes retirados do pool (em uso ou vazados pelo cenário connection-pool) não são cobertos
-      // pelo handler do pool: um erro assíncrono (ex.: 57P01 quando o Postgres reinicia) sem listener
-      // derrubaria o processo. O cliente é reutilizado pelo pool, então o listener é anexado uma vez.
       if (!guardedClients.has(client)) {
         guardedClients.add(client);
         client.on('error', (err) => {
@@ -98,7 +89,6 @@ export class Database {
     }
   }
 
-  /** Recria o pool: encerra o pool antigo (inclusive conexões vazadas) e cria um novo. */
   async resetPool(): Promise<{ previous: ReturnType<Database['stats']>; generation: number }> {
     const previous = this.stats();
     const old = this.pool;
@@ -114,7 +104,6 @@ function classify(err: unknown): string {
   return 'UNKNOWN';
 }
 
-/** Cria tabelas do laboratório e dados iniciais (idempotente). */
 export async function migrateLab(db: Database): Promise<void> {
   await db.query(
     'migrate',

@@ -2,7 +2,6 @@ import type { InvestigatorAgentName } from '@aiops/shared-schemas';
 import type { InvestigationRuntime } from '../runtime.js';
 import { INVESTIGATORS, uniqueByAgent, type InvestigationGraphState, type InvestigationTask, type InvestigationUpdate } from '../state.js';
 
-/** Nova rodada: tarefas pedidas pelo Root Cause Analyst, ou lacunas apontadas pelos analistas. */
 export function createReinvestigateNode({ deps }: InvestigationRuntime) {
   return async (state: InvestigationGraphState): Promise<InvestigationUpdate> => {
     const requested = state.analysis?.additionalInvestigation ?? [];

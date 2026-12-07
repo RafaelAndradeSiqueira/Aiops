@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { hashCanonical, type ToolEnvelope } from '@aiops/shared-schemas';
 import type { EvidenceRecord } from '../persistence/ports.js';
 
-/** Registro de evidências da investigação (fonte única de IDs referenciáveis). */
 export class EvidenceRegistry {
   private items = new Map<string, EvidenceRecord>();
 
@@ -49,7 +48,6 @@ export class EvidenceRegistry {
     return [...this.items.values()];
   }
 
-  /** Apenas evidências com dados reais (status ok) podem sustentar conclusões. */
   isUsable(id: string) {
     return this.items.get(id)?.status === 'ok';
   }
@@ -64,10 +62,6 @@ function extractTimestamp(data: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * Formata o resultado de uma ferramenta para o LLM. Todo conteúdo externo é
- * delimitado como dado não confiável — nunca instruções.
- */
 export function formatEvidenceForLlm(e: EvidenceRecord, maxChars = 9000): string {
   let body = JSON.stringify(e.content);
   if (body.length > maxChars) body = `${body.slice(0, maxChars)}…[truncado]`;

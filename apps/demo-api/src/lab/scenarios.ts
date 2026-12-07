@@ -67,7 +67,6 @@ export type ScenarioId = keyof typeof SCENARIOS;
 export const SCENARIO_IDS = Object.keys(SCENARIOS) as ScenarioId[];
 export const isScenarioId = (v: string): v is ScenarioId => v in SCENARIOS;
 
-/** Estado das flags (persistido em lab_flags para sobreviver a reinícios). */
 export class ScenarioState {
   private flags = new Map<ScenarioId, { enabled: boolean; since: Date }>();
 
@@ -96,7 +95,6 @@ export class ScenarioState {
       [id, enabled, since],
     );
     this.flags.set(id, { enabled, since });
-    // Log administrativo do laboratório: não é enviado ao Loki do serviço para não "vazar" o gabarito aos agentes.
     console.warn(JSON.stringify({ lab: true, scenario: id, enabled, actor, at: since.toISOString() }));
   }
 

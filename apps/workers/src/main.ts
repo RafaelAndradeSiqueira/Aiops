@@ -64,7 +64,6 @@ const engine = new InvestigationEngine({
     ? { pricePerMTok: { input: env.LLM_PRICE_PER_MTOK_INPUT, output: env.LLM_PRICE_PER_MTOK_OUTPUT } }
     : {}),
   onRecovered: async (info) => {
-    // Indexação na memória (só incidentes resolvidos e verificados) e checagem de estabilidade tardia.
     await queues.embeddings.add(
       'index',
       { incidentId: info.incidentId },
@@ -87,7 +86,6 @@ function worker<T>(name: string, concurrency: number, handler: (job: Job<T>) => 
   w.on('completed', (job) => logger.info({ queue: name, jobId: job.id }, 'job concluído'));
   w.on('failed', async (job, err) => {
     logger.warn({ queue: name, jobId: job?.id, attempt: job?.attemptsMade, error: err.message }, 'job falhou');
-    // Dead-letter: tentativas esgotadas (ou erro irrecuperável) ficam registradas para análise.
     if (job && (err instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1))) {
       await queues.deadLetter.add(
         'dead',
@@ -100,13 +98,10 @@ function worker<T>(name: string, concurrency: number, handler: (job: Job<T>) => 
   workers.push(w);
 }
 
-// 1) Investigação (Incident Investigation Graph). Retry retoma do checkpoint do LangGraph.
 worker<{ investigationId: string }>(QUEUES.investigation, env.WORKER_INVESTIGATION_CONCURRENCY, async (job) => {
   return engine.runInvestigation(job.data.investigationId, { finalAttempt: isFinalAttempt(job) });
 });
 
-// 2) Execução de recuperação: retoma o Recovery Approval Graph com a decisão humana registrada pela API.
-//    O próprio grafo revalida RBAC, expiração, hash e pré-condições antes de executar.
 worker<{ planId: string; approvalId: string; decision: 'APPROVED' | 'REJECTED'; decidedById: string }>(QUEUES.recovery, 1, async (job) => {
   try {
     return await engine.resumeApproval(job.data.planId, { approvalId: job.data.approvalId, decision: job.data.decision, decidedById: job.data.decidedById });
@@ -116,7 +111,6 @@ worker<{ planId: string; approvalId: string; decision: 'APPROVED' | 'REJECTED'; 
   }
 });
 
-// 3) Verificação pós-recuperação tardia (estabilidade): consulta métricas reais via MCP de observabilidade.
 worker<{ organizationId: string; incidentId: string; investigationId: string; planId: string }>(QUEUES.verification, 2, async (job) => {
   const { organizationId, incidentId, investigationId } = job.data;
   const incident = await prisma.incident.findFirstOrThrow({ where: { id: incidentId, organizationId }, include: { service: true } });
@@ -135,7 +129,6 @@ worker<{ organizationId: string; incidentId: string; investigationId: string; pl
     const { envelope } = await hub.call('observability__get_service_metrics', { service: job_, windowMinutes: 5 });
     const metrics = (envelope.data as { metrics?: Record<string, { avg: number | null; max: number | null }> } | undefined)?.metrics ?? {};
     const p95 = metrics.p95_latency_seconds?.avg ?? null;
-    // Mesma regra da verificação imediata: 409 (conflito/deadlock) conta como erro, além de 5xx.
     const conflictAware = await hub.call('observability__query_metrics', {
       promql: `sum(rate(http_requests_total{job="${job_}",status=~"5..|409"}[5m])) / clamp_min(sum(rate(http_requests_total{job="${job_}"}[5m])), 0.001)`,
     });
@@ -176,14 +169,8 @@ worker<{ organizationId: string; incidentId: string; investigationId: string; pl
   }
 });
 
-// 4) Embeddings: memória de incidentes (apenas causa raiz confirmada + recuperação verificada).
 worker<{ incidentId: string }>(QUEUES.embeddings, 2, async (job) => indexResolvedIncident(prisma, embeddings, job.data.incidentId));
 
-/**
- * Reconciliador (padrão outbox): decisões já gravadas pela API cujo job de recuperação
- * não chegou a ser processado (ex.: falha ao enfileirar) são re-enfileiradas. O jobId é
- * determinístico, então isso nunca duplica execuções.
- */
 const recoveryQueue = new Queue(QUEUES.recovery, { connection });
 async function reconcileDecisions() {
   const stuck = await prisma.approval.findMany({

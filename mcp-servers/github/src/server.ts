@@ -1,9 +1,5 @@
 import { defineTool, httpJson, McpServer, NotConfiguredError, z } from '@aiops/mcp-common';
 
-/**
- * GitHub MCP — leitura de commits, PRs e deployments via API REST do GitHub.
- * Requer GITHUB_TOKEN e GITHUB_REPO (owner/repo). Sem eles, retorna not_configured.
- */
 export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJson: typeof httpJson = httpJson): McpServer {
   const server = new McpServer({ name: 'aiops-github', version: '0.1.0' });
   const api = (env.GITHUB_API_URL ?? 'https://api.github.com').replace(/\/$/, '');

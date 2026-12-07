@@ -12,7 +12,6 @@ export interface Deployment {
   kind: string;
 }
 
-/** Adaptador do histórico de deployments (laboratório; extensível para Argo/Spinnaker etc.). */
 export interface DeploymentProvider {
   readonly name: string;
   readonly baseUrl: string;

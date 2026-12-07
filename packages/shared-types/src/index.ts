@@ -1,12 +1,6 @@
-/**
- * Tipos e constantes compartilhados entre backend, workers, motor de IA e frontend.
- * Este pacote não tem dependências de runtime para poder ser usado no navegador.
- */
-
 export const ROLES = ['OWNER', 'ADMIN', 'RESPONDER', 'VIEWER'] as const;
 export type Role = (typeof ROLES)[number];
 
-/** Hierarquia de papéis: quanto maior, mais permissões. */
 export const ROLE_RANK: Record<Role, number> = { VIEWER: 0, RESPONDER: 1, ADMIN: 2, OWNER: 3 };
 
 export const PERMISSIONS = {
@@ -59,7 +53,6 @@ export type AgentName = (typeof AGENT_NAMES)[number];
 export const INVESTIGATOR_AGENTS = ['log_analyst', 'metrics_analyst', 'deployment_analyst', 'database_analyst'] as const;
 export type InvestigatorAgent = (typeof INVESTIGATOR_AGENTS)[number];
 
-/** Eventos publicados em tempo real (Redis pub/sub → SSE). */
 export type InvestigationEventType =
   | 'investigation.started'
   | 'investigation.plan'

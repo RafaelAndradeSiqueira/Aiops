@@ -35,7 +35,6 @@ export const getUserPromptTemplate = (incident: IncidentContext, objective: stri
   });
 };
 
-/** Pedido do relatório final estruturado, enviado após o loop de ferramentas. */
 export const getFinalReportPrompt = (agent: InvestigatorAgentName, usableEvidenceIds: string[]) => {
   return JSON.stringify({
     task: `Produza agora o relatório final estruturado (agentName="${agent}").`,

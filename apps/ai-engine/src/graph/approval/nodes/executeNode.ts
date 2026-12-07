@@ -1,6 +1,5 @@
 import { requirePlan, type ApprovalGraphState, type ApprovalUpdate, type RecoveryDeps, type StepResult } from '../state.js';
 
-/** Executa as operações em ordem via executor (código, não LLM); para na primeira falha. */
 export function createExecuteNode(deps: RecoveryDeps) {
   return async (state: ApprovalGraphState): Promise<ApprovalUpdate> => {
     const plan = requirePlan(state);

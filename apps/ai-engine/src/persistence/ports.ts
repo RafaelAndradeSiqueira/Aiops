@@ -50,10 +50,6 @@ export interface Diagnosis {
   conclusive: boolean;
 }
 
-/**
- * Porta de persistência do motor. O estado do LangGraph (checkpointer) serve para
- * pausar/retomar; os dados de negócio são gravados aqui, no banco da aplicação.
- */
 export interface EngineRepository {
   agentStarted(input: { investigationId: string; agent: string; iteration: number; objective: string }): Promise<string>;
   agentFinished(

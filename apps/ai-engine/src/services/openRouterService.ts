@@ -6,7 +6,6 @@ import type { ModelConfig } from '../config.js';
 import type { ToolSpec, Usage } from '../llm/types.js';
 
 export interface CallOptions {
-  /** Nome da execução no LangSmith (ex.: `supervisor:investigation_plan`). */
   runName?: string;
   tags?: string[];
   metadata?: Record<string, unknown>;
@@ -14,17 +13,8 @@ export interface CallOptions {
 
 export type StructuredResult<T> = { success: true; data: T; usage: Usage } | { success: false; error: string; usage: Usage };
 
-/** Agente de saída estruturada sem tools: uma chamada ao modelo e fim. Margem pequena para os nós internos. */
 const AGENT_RECURSION_LIMIT = 5;
 
-/**
- * Serviço OpenRouter (mesmo padrão do projeto de referência): um `ChatOpenAI` apontado para a
- * OpenRouter, com `models` (principal + fallbacks) e `provider` (roteamento) em `modelKwargs`,
- * e saída estruturada via `createAgent` + `providerStrategy` (ou `toolStrategy`).
- *
- * Credenciais vêm exclusivamente do ambiente (ModelConfig) e nunca aparecem em erros ou logs.
- * O tracing do LangSmith é automático quando habilitado (ver configureLangSmith).
- */
 export class OpenRouterService {
   private readonly config: ModelConfig;
   private readonly llmClient: ChatOpenAI;
@@ -55,7 +45,6 @@ export class OpenRouterService {
     return this.config.models[0] ?? 'desconhecido';
   }
 
-  /** Saída estruturada a partir de um prompt de sistema e um de usuário (assinatura da referência). */
   async generateStructured<S extends z.ZodType>(
     systemPrompt: string,
     userPrompt: string,
@@ -65,10 +54,7 @@ export class OpenRouterService {
     return this.generateStructuredFromMessages([new SystemMessage({ content: systemPrompt }), new HumanMessage({ content: userPrompt })], schema, options);
   }
 
-  /** Saída estruturada a partir de um histórico completo (ex.: relatório final após o loop de ferramentas). */
   async generateStructuredFromMessages<S extends z.ZodType>(messages: BaseMessage[], schema: S, options?: CallOptions): Promise<StructuredResult<z.infer<S>>> {
-    // Conta o uso de TODA chamada ao modelo feita dentro do agente, inclusive quando a execução
-    // falha depois (validação, timeout): o orçamento da investigação nunca pode ser subestimado.
     const usage: Usage = { inputTokens: 0, outputTokens: 0 };
     const usageCounter = {
       handleLLMEnd(output: LLMResult) {
@@ -80,11 +66,7 @@ export class OpenRouterService {
       },
     };
     try {
-      // Schema de domínio tratado como ZodType genérico: a validação tipada acontece no safeParse abaixo.
       const domainSchema: z.ZodType = schema;
-      // Uma única requisição ao modelo por chamada orçada: sem retentativas internas do agente
-      // (handleError: false) e com recursionLimit baixo. A nova tentativa, quando houver, é feita
-      // por structuredWithRetry e passa de novo pelo orçamento.
       const runConfig = {
         runName: options?.runName,
         tags: options?.tags,
@@ -100,7 +82,6 @@ export class OpenRouterService {
               responseFormat: toolStrategy(domainSchema, { handleError: false }) as TypedToolStrategy<Record<string, unknown>>,
             }).invoke({ messages }, runConfig)
           : await createAgent({ model: this.llmClient, tools: [], responseFormat: providerStrategy(domainSchema) }).invoke({ messages }, runConfig);
-      // Defesa em profundidade: revalida com o schema do domínio (o LLM nunca é a fonte da verdade).
       const parsed = schema.safeParse(data.structuredResponse);
       if (!parsed.success) {
         const issues = parsed.error.issues
@@ -115,11 +96,6 @@ export class OpenRouterService {
     }
   }
 
-  /**
-   * Uma rodada de tool calling. As ferramentas NÃO são executadas aqui: o chamador recebe os
-   * tool_calls e aplica allowlist, orçamento e registro de evidências antes de executá-las.
-   * Por isso este fluxo não usa `createAgent` com tools (que executaria as ferramentas sozinho).
-   */
   async chatWithTools(messages: BaseMessage[], tools: ToolSpec[], options?: CallOptions): Promise<{ message: AIMessage; usage: Usage }> {
     const bound = tools.length
       ? this.llmClient.bindTools(

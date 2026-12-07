@@ -11,13 +11,10 @@ const json = (v: unknown) => v as Prisma.InputJsonValue;
 export interface RecoveryRuntime {
   prisma: PrismaClient;
   publisher: EventPublisher;
-  /** Cria (sob demanda) a sessão do Recovery MCP da organização. */
   recoveryHub: (organizationId: string) => Promise<McpHub>;
-  /** Cria (sob demanda) a sessão do Observability MCP para verificação. */
   observabilityHub: (organizationId: string, services: string[]) => Promise<McpHub>;
   approvalTtlMinutes: number;
   verification: { attempts: number; intervalMs: number };
-  /** Agenda verificação de estabilidade e indexação na memória (filas). */
   onRecovered?: (info: { organizationId: string; incidentId: string; investigationId: string; planId: string }) => Promise<void>;
   healthCheck?: (url: string) => Promise<boolean>;
 }

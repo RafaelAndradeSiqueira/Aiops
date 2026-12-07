@@ -1,6 +1,5 @@
 import { usableEvidence, type ValidationState, type ValidationUpdate } from '../state.js';
 
-/** Descarta evidências favoráveis inexistentes ou sem dados (o LLM não pode inventar referências). */
 export function createSupportingNode() {
   return (state: ValidationState): ValidationUpdate => {
     const ok = usableEvidence(state);

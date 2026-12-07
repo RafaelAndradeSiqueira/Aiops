@@ -12,7 +12,6 @@ import { createValidateNode } from './nodes/validateNode.js';
 import { createInvestigationRuntime } from './runtime.js';
 import { InvestigationStateSchema, type InvestigationDeps, type InvestigationGraphState, type InvestigatorInput } from './state.js';
 
-/** Fan-out paralelo: um `Send` por tarefa pendente para o nó `investigator`. */
 const fanOut = (state: Pick<InvestigationGraphState, 'pendingTasks' | 'iteration' | 'investigationId' | 'incident'>) =>
   state.pendingTasks.map(
     (task) =>
@@ -24,11 +23,6 @@ const fanOut = (state: Pick<InvestigationGraphState, 'pendingTasks' | 'iteration
       } satisfies InvestigatorInput),
   );
 
-/**
- * Incident Investigation Graph:
- * load_context → supervisor_plan → (Send) investigator × N → collect → root_cause → validate
- * → recovery_planner → create_approval | reinvestigate (loop limitado) | finalize (inconclusiva).
- */
 export function buildInvestigationGraph(deps: InvestigationDeps, checkpointer?: BaseCheckpointSaver) {
   const runtime = createInvestigationRuntime(deps);
 

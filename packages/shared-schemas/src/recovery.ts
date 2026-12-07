@@ -14,11 +14,6 @@ export const LAB_SCENARIOS = [
 export const labScenarioSchema = z.enum(LAB_SCENARIOS);
 export type LabScenario = z.infer<typeof labScenarioSchema>;
 
-/**
- * Catálogo FECHADO de operações de recuperação. O LLM só pode propor operações
- * deste catálogo; parâmetros são validados por schema. Não existe shell, SQL livre
- * ou execução de código arbitrário.
- */
 export const recoveryOperationSchema = z.discriminatedUnion('operation', [
   z.object({
     operation: z.literal('disable_feature_flag'),
@@ -69,7 +64,6 @@ export const verificationCheckSchema = z.object({
 });
 export type VerificationCheck = z.infer<typeof verificationCheckSchema>;
 
-/** Saída do Recovery Planner (somente planejamento; nunca executa). */
 export const recoveryPlanDraftSchema = z.object({
   summary: z.string().min(5).max(2000),
   steps: z.array(recoveryStepSchema).min(1).max(5),
@@ -82,7 +76,6 @@ export const recoveryPlanDraftSchema = z.object({
 });
 export type RecoveryPlanDraft = z.infer<typeof recoveryPlanDraftSchema>;
 
-/** Escopo ao qual a aprovação fica vinculada; qualquer mudança invalida a aprovação. */
 export interface ApprovalBinding {
   organizationId: string;
   serviceId: string;
@@ -92,7 +85,6 @@ export interface ApprovalBinding {
   steps: Array<Pick<RecoveryStep, 'operation' | 'params'>>;
 }
 
-/** Hash canônico que vincula a aprovação ao plano imutável e ao seu escopo (usado pela API e pelo executor). */
 export function computePlanHash(binding: ApprovalBinding): string {
   return hashCanonical({
     organizationId: binding.organizationId,

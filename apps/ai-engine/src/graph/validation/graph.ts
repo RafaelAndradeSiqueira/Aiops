@@ -9,12 +9,6 @@ import { createReceiveNode } from './nodes/receiveNode.js';
 import { createSupportingNode } from './nodes/supportingNode.js';
 import { ValidationStateSchema, type EvidenceRef } from './state.js';
 
-/**
- * Root Cause Validation Graph — validação DETERMINÍSTICA das hipóteses do LLM.
- * Garante que nenhuma hipótese seja promovida sem evidências reais, mede cobertura
- * entre fontes independentes, penaliza contradições e decide entre diagnóstico
- * e nova rodada de investigação. Não usa LLM.
- */
 export function buildValidationGraph() {
   return new StateGraph({ stateSchema: ValidationStateSchema })
     .addNode('receive', createReceiveNode())

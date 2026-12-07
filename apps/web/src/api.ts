@@ -1,4 +1,3 @@
-/** Cliente HTTP da API. O token fica em sessionStorage (some ao fechar a aba); nenhum segredo de integração chega ao frontend. */
 export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 
 export interface Session {
@@ -51,7 +50,6 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 
 export function eventsUrl(investigationId: string) {
   const s = loadSession()!;
-  // EventSource não envia headers: token e organização vão na query apenas nesta rota (AllowQueryToken).
   return `${API_URL}/investigations/${investigationId}/events?access_token=${encodeURIComponent(s.accessToken)}&org=${encodeURIComponent(s.orgId)}`;
 }
 

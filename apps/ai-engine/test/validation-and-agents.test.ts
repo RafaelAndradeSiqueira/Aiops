@@ -107,7 +107,6 @@ describe('Evidências como dado não confiável (prompt injection)', () => {
   });
 });
 
-/** LLM roteirizado: pede ferramentas (inclusive proibidas) e depois inventa evidências. */
 class ScriptedLlm implements LlmClient {
   readonly mode = 'scripted' as const;
   readonly model = 'scripted';

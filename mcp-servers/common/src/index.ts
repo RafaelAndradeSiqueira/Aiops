@@ -24,14 +24,11 @@ export const envelopeShape = {
   message: z.string().optional(),
 };
 
-/** Erro de configuração (integração não conectada). */
 export class NotConfiguredError extends Error {}
-/** Erro de autorização de escopo (ex.: serviço fora da allowlist da organização). */
 export class ScopeError extends Error {}
 
 const MAX_TEXT = 14_000;
 
-/** Auditoria em stderr (stdout é reservado ao protocolo MCP). */
 export function audit(server: string, event: Record<string, unknown>) {
   process.stderr.write(`${JSON.stringify({ audit: true, mcp: server, at: new Date().toISOString(), ...event })}\n`);
 }
@@ -45,13 +42,8 @@ export interface ToolDefinition<S extends z.ZodRawShape> {
   handler: (args: z.infer<z.ZodObject<S>>) => Promise<Omit<Envelope, 'status'> & { status?: ToolStatus }>;
 }
 
-/**
- * Registra uma ferramenta com: validação de entrada (Zod), timeout, envelope de
- * saída consistente, tratamento de erros e auditoria. Erros nunca vazam stack/segredos.
- */
 export function defineTool<S extends z.ZodRawShape>(server: McpServer, serverName: string, provider: string, def: ToolDefinition<S>) {
   const timeoutMs = def.timeoutMs ?? 15_000;
-  // A tipagem genérica do SDK com shapes dinâmicos é complexa; validamos por conta própria abaixo.
   const register = server.registerTool.bind(server) as unknown as (
     name: string,
     config: Record<string, unknown>,
@@ -161,7 +153,6 @@ export async function httpJson<T = unknown>(
   return (text ? JSON.parse(text) : null) as T;
 }
 
-/** Lista de serviços permitidos para a organização desta sessão (isolamento multi-tenant). */
 export function allowedServices(): Set<string> | null {
   const raw = process.env.ALLOWED_SERVICES;
   if (!raw) return null;

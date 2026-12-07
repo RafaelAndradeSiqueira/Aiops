@@ -10,17 +10,14 @@ export type McpServerName = 'observability' | 'logs' | 'github' | 'sentry' | 'da
 
 export interface McpServerLaunch {
   name: McpServerName;
-  /** Variáveis de ambiente do processo filho (somente as integrações desta organização). */
   env: Record<string, string>;
 }
 
-/** Resolve o entrypoint stdio (dist/index.js) de um pacote de servidor MCP. */
 export function resolveServerEntry(name: McpServerName): string {
   const serverJs = fileURLToPath(import.meta.resolve(`@aiops/mcp-${name}`));
   return join(dirname(serverJs), 'index.js');
 }
 
-/** Variáveis mínimas herdadas pelo processo filho (nunca o ambiente completo do worker). */
 function baseEnv(): Record<string, string> {
   const keep = ['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'NODE_OPTIONS'];
   return Object.fromEntries(keep.filter((k) => process.env[k]).map((k) => [k, process.env[k] as string]));
@@ -31,10 +28,6 @@ export interface HubToolResult {
   durationMs: number;
 }
 
-/**
- * Hub de clientes MCP de uma investigação. Mantém uma sessão por servidor de domínio
- * e expõe as ferramentas com nome qualificado `servidor__ferramenta`.
- */
 export class McpHub {
   private clients = new Map<string, Client>();
   private tools = new Map<string, ToolSpec & { server: string; tool: string }>();
@@ -70,7 +63,6 @@ export class McpHub {
     }
   }
 
-  /** Especificações das ferramentas permitidas (filtradas pela allowlist do agente). */
   specs(allowlist: readonly string[]): ToolSpec[] {
     return allowlist.flatMap((n) => {
       const t = this.tools.get(n);

@@ -1,9 +1,3 @@
-/**
- * Seed do ambiente LOCAL de desenvolvimento/laboratório (idempotente).
- * Cria duas organizações (para demonstrar isolamento), usuários de teste com papéis
- * distintos, o projeto/serviço do laboratório e as integrações locais.
- * Senha de teste de todos os usuários: SEED_PASSWORD (padrão "aiops-lab-2026").
- */
 import bcrypt from 'bcryptjs';
 import { config } from 'dotenv';
 import { createPrismaClient, encryptJson, type Role } from '../src/index.js';
@@ -98,7 +92,6 @@ async function main() {
       { token: process.env.SENTRY_AUTH_TOKEN },
     );
 
-  // Projeto da outra organização (usado para provar isolamento multi-tenant)
   await prisma.project.upsert({
     where: { organizationId_name: { organizationId: other.id, name: 'Projeto Secreto' } },
     create: { organizationId: other.id, name: 'Projeto Secreto' },

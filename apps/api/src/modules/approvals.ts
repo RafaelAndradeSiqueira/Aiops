@@ -13,12 +13,6 @@ export class DecisionDto {
 
 type PlanStep = { operation: string; params: Record<string, unknown> };
 
-/**
- * Decisão humana sobre um plano de recuperação. A API apenas registra a decisão
- * (após validar estado, expiração, papel e integridade do hash) e enfileira a
- * retomada do grafo de aprovação. A execução e a revalidação final ocorrem no
- * executor dos workers — nunca aqui e nunca pelo LLM.
- */
 @ApiTags('approvals')
 @ApiBearerAuth()
 @Controller('approvals')
@@ -123,7 +117,6 @@ export class ApprovalsController {
       }
     }
 
-    // Transição condicional (status PENDING) evita decisões concorrentes duplicadas.
     const updated = await this.prisma.client.$transaction(async (tx) => {
       const { count } = await tx.approval.updateMany({
         where: { id, status: 'PENDING' },

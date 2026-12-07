@@ -14,6 +14,5 @@ const apiEnvSchema = baseEnvSchema
 
 export type ApiEnv = z.infer<typeof apiEnvSchema>;
 
-/** Validado na inicialização: a API não sobe com configuração inválida. */
 export const env: ApiEnv = parseEnv(apiEnvSchema);
 export const ENV = Symbol('ENV');

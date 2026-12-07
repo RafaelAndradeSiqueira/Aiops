@@ -69,7 +69,6 @@ export class ReportsController {
     };
   }
 
-  /** Relatório completo do incidente (JSON ou Markdown via ?format=markdown). */
   @Get('incidents/:id')
   async incident(
     @Ctx() ctx: RequestContext,

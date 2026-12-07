@@ -1,9 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
-/**
- * Criptografia de segredos em repouso (AES-256-GCM).
- * Formato: v1.<iv base64>.<authTag base64>.<ciphertext base64>
- */
 const VERSION = 'v1';
 
 function keyFrom(base64Key: string): Buffer {

@@ -11,7 +11,6 @@ import { PrismaService } from './prisma.service.js';
 
 export const logger = createLogger({ name: 'aiops-api' });
 
-/** Erros padronizados; nunca expõe stack, SQL ou segredos ao cliente. */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
@@ -37,7 +36,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
   }
 }
 
-/** Auditoria de operações sensíveis. */
 @Injectable()
 export class AuditService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
@@ -69,7 +67,6 @@ export function redisConnection() {
   return { host: u.hostname, port: Number(u.port || 6379), password: u.password || undefined, maxRetriesPerRequest: null };
 }
 
-/** Publicação de jobs nas filas BullMQ (execução longa nunca roda na requisição HTTP). */
 @Injectable()
 export class QueueService implements OnModuleDestroy {
   private queues = new Map<string, Queue>();
@@ -83,7 +80,6 @@ export class QueueService implements OnModuleDestroy {
     return q;
   }
 
-  /** jobId determinístico = idempotência (BullMQ ignora jobs duplicados com o mesmo id). */
   add(queue: (typeof QUEUES)[keyof typeof QUEUES], name: string, data: Record<string, unknown>, jobId: string, opts: JobsOptions = {}) {
     return this.queue(queue).add(name, data, {
       jobId,
@@ -96,7 +92,6 @@ export class QueueService implements OnModuleDestroy {
   }
 
   async ping(): Promise<boolean> {
-    // Consulta leve ao Redis através da própria fila (com timeout).
     const counts = await Promise.race([
       this.queue(QUEUES.investigation).getJobCounts('waiting'),
       new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 2000)),
@@ -109,7 +104,6 @@ export class QueueService implements OnModuleDestroy {
   }
 }
 
-/** Assinatura de eventos em tempo real (Redis pub/sub) para o SSE. */
 @Injectable()
 export class EventsService implements OnModuleDestroy {
   private sub: Redis | null = null;
@@ -125,9 +119,7 @@ export class EventsService implements OnModuleDestroy {
         try {
           const event = JSON.parse(raw) as InvestigationEvent;
           for (const l of set) l(event);
-        } catch {
-          /* ignora mensagens malformadas */
-        }
+        } catch {}
       });
     }
     return this.sub;

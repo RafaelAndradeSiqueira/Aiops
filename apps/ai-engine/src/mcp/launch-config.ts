@@ -1,6 +1,5 @@
 import type { McpServerLaunch } from './hub.js';
 
-/** Integração já descriptografada, pronta para virar env de um servidor MCP. */
 export interface ResolvedIntegration {
   id: string;
   provider: 'PROMETHEUS' | 'LOKI' | 'GITHUB' | 'SENTRY' | 'POSTGRES' | 'LAB_DEPLOYMENTS' | 'LAB_RECOVERY';
@@ -10,11 +9,6 @@ export interface ResolvedIntegration {
 
 const str = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
-/**
- * Monta as sessões MCP de leitura de uma investigação a partir das integrações da
- * organização. Serviços sem integração são iniciados sem configuração e respondem
- * `not_configured` — o estado real é visível aos agentes e ao usuário.
- */
 export function buildReadServers(integrations: ResolvedIntegration[], allowedServices: string[]): McpServerLaunch[] {
   const by = (p: ResolvedIntegration['provider']) => integrations.find((i) => i.provider === p);
   const allowed = allowedServices.join(',');
@@ -54,8 +48,6 @@ export function buildReadServers(integrations: ResolvedIntegration[], allowedSer
   ];
 }
 
-/** Sessão do Recovery MCP — usada SOMENTE pelo executor após validação completa. */
-/** Integração que alimenta cada servidor MCP de leitura (gravada em cada evidência). */
 export function integrationIdsByServer(integrations: ResolvedIntegration[]): Record<string, string | undefined> {
   const idOf = (p: ResolvedIntegration['provider']) => integrations.find((i) => i.provider === p)?.id;
   return {

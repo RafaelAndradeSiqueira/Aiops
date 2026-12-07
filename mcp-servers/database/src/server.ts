@@ -1,12 +1,6 @@
 import { defineTool, McpServer, NotConfiguredError, z } from '@aiops/mcp-common';
 import pg from 'pg';
 
-/**
- * Database MCP — SOMENTE LEITURA.
- * Usa um role com pg_monitor e default_transaction_read_only=on; além disso, cada
- * consulta roda em transação READ ONLY com statement_timeout. Nenhuma ferramenta
- * aceita SQL vindo do LLM: todas as consultas são fixas e parametrizadas.
- */
 export class ReadOnlyPostgres {
   private pool: pg.Pool;
   readonly reference: string;

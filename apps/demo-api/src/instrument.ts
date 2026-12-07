@@ -1,5 +1,3 @@
-// Carregado ANTES de qualquer outro módulo: OpenTelemetry e Sentry precisam
-// instrumentar http/express/pg antes que sejam importados.
 import { loadEnvFile } from '@aiops/config';
 import { initTelemetry } from '@aiops/observability';
 import * as Sentry from '@sentry/node';

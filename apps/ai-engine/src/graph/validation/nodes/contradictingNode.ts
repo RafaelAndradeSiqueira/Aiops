@@ -1,6 +1,5 @@
 import { usableEvidence, type ValidationState, type ValidationUpdate } from '../state.js';
 
-/** Mantém apenas evidências contrárias reais e que não sejam também favoráveis. */
 export function createContradictingNode() {
   return (state: ValidationState): ValidationUpdate => {
     const ok = usableEvidence(state);

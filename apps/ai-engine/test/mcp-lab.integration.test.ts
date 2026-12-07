@@ -3,11 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { McpHub } from '../src/mcp/hub.js';
 import { buildReadServers, type ResolvedIntegration } from '../src/mcp/launch-config.js';
 
-/**
- * Integração real: inicia os servidores MCP via stdio e consulta o laboratório
- * (Prometheus, Loki, Postgres e registro de deployments). Requer `docker compose up`
- * e a demo-api rodando (`pnpm dev:demo`).
- */
 loadEnvFile();
 
 const integrations: ResolvedIntegration[] = [

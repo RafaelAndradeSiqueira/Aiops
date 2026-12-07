@@ -2,15 +2,10 @@ import { createHash } from 'node:crypto';
 import { EMBEDDING_DIMENSIONS } from '@aiops/database';
 
 export interface EmbeddingProvider {
-  /** Identificador gravado junto ao vetor; buscas só comparam vetores do mesmo modelo. */
   readonly model: string;
   embed(text: string): Promise<number[]>;
 }
 
-/**
- * Embedding LÉXICO determinístico (feature hashing de tokens e bigramas, L2 normalizado).
- * Não é semântico; serve como estratégia local sem custo e sem dependência externa.
- */
 export class LocalHashEmbedding implements EmbeddingProvider {
   readonly model = `local-hash-v1-${EMBEDDING_DIMENSIONS}`;
 
@@ -33,7 +28,6 @@ export class LocalHashEmbedding implements EmbeddingProvider {
   }
 }
 
-/** Embeddings via OpenRouter (endpoint compatível com OpenAI /embeddings). */
 export class OpenRouterEmbedding implements EmbeddingProvider {
   constructor(
     readonly model: string,

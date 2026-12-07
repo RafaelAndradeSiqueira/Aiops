@@ -22,11 +22,6 @@ function toLangChainMessages(messages: ChatMessage[]): BaseMessage[] {
   });
 }
 
-/**
- * Adaptador do `OpenRouterService` para a interface `LlmClient` do motor. A interface continua
- * existindo para que o orçamento (`withBudget`) e o modo controlado (`rule-based`) funcionem
- * com os mesmos agentes e grafos.
- */
 export class OpenRouterLlmClient implements LlmClient {
   readonly mode = 'openrouter' as const;
   readonly model: string;
@@ -61,7 +56,6 @@ export class OpenRouterLlmClient implements LlmClient {
       metadata: ctx.meta,
     });
     if (!result.success) {
-      // Erro com o uso registrado: o orçamento contabiliza tokens também das tentativas inválidas.
       const err = new Error(`Saída estruturada inválida (${name}): ${result.error}`) as Error & { usage?: Usage };
       err.usage = result.usage;
       throw err;

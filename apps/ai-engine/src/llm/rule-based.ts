@@ -2,12 +2,6 @@ import type { z } from 'zod';
 import type { AgentResult, HypothesisCategory, RecoveryPlanDraft, RootCauseAnalysis, SupervisorPlan } from '@aiops/shared-schemas';
 import type { CallContext, ChatMessage, LlmClient, ToolSpec, Usage } from './types.js';
 
-/**
- * MODO CONTROLADO (LLM_MODE=rule-based): substitui o LLM por regras determinísticas
- * explícitas sobre as evidências REAIS coletadas pelas ferramentas MCP. Serve para
- * demonstrar e testar o fluxo completo sem credenciais e como baseline da avaliação.
- * Toda investigação nesse modo é marcada com llmMode="rule-based" na interface.
- */
 type Ev = NonNullable<CallContext['evidence']>[number];
 
 interface Signal {
@@ -43,7 +37,6 @@ const get = (o: unknown, path: string): unknown =>
   path.split('.').reduce<unknown>((acc, k) => (acc && typeof acc === 'object' ? (acc as Record<string, unknown>)[k] : undefined), o);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/** Detectores determinísticos sobre os dados de cada evidência. */
 export function detectSignals(evidence: readonly Ev[]): Signal[] {
   const out: Signal[] = [];
   const add = (e: Ev, category: HypothesisCategory, title: string, description: string, strength = 1) =>
@@ -61,7 +54,6 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
         lastSeen?: string;
         previousWindowCount: number;
       }>) ?? []) {
-        // Erro que parou de ocorrer antes do fim da janela não é sinal do incidente ativo.
         if (g.lastSeen && windowEnd - Date.parse(g.lastSeen) > 3 * 60_000) continue;
         const m = g.sampleMessage;
         const where = `${g.count} ocorrências em ${g.routes.join(', ') || 'rotas não identificadas'} (janela anterior: ${g.previousWindowCount})`;
@@ -206,14 +198,11 @@ function rootCause(evidence: readonly Ev[]): RootCauseAnalysis {
   const rangeError = signals.find((s) => /RangeError/.test(s.title));
   const groups = new Map<HypothesisCategory, Signal[]>();
   for (const s of signals) {
-    // Erro de aplicação que surge logo após um deploy recente é tratado como regressão de deploy.
-    // (inclui as respostas 500 medidas, que são o mesmo sintoma).
     const cat = deploy && rangeError && s.category === 'application_error' ? 'deployment_regression' : s.category;
     groups.set(cat, [...(groups.get(cat) ?? []), s]);
   }
   if (!deploy) groups.delete('deployment_regression');
   else if (!rangeError && (groups.get('deployment_regression')?.length ?? 0) === 1) {
-    // Deploy recente sem erro associado: correlação temporal apenas, peso reduzido.
     groups.set(
       'deployment_regression',
       groups.get('deployment_regression')!.map((s) => ({ ...s, strength: 0.5 })),

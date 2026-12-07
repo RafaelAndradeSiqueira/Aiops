@@ -47,7 +47,6 @@ export class AuthController {
   @HttpCode(200)
   async login(@Body() dto: LoginDto) {
     const user = await this.prisma.client.user.findUnique({ where: { email: dto.email.toLowerCase() } });
-    // Comparação sempre executada para não revelar quais e-mails existem (timing).
     const ok = await bcrypt.compare(dto.password, user?.passwordHash ?? '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali');
     if (!user || !ok) throw new UnauthorizedException('Credenciais inválidas');
     return this.session(user);

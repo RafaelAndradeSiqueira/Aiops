@@ -3,7 +3,6 @@ import { dirname, resolve } from 'node:path';
 import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
 
-/** Procura o `.env` subindo a partir do diretório atual (o monorepo tem um único `.env` na raiz). */
 export function loadEnvFile(start = process.cwd()): string | undefined {
   let dir = resolve(start);
   for (let i = 0; i < 6; i++) {
@@ -49,14 +48,11 @@ export const llmEnvSchema = z
     OPENROUTER_API_KEY: optionalString,
     OPENROUTER_MODEL: z.preprocess(emptyToUndefined, z.string().default('anthropic/claude-sonnet-4.5')),
     OPENROUTER_BASE_URL: z.preprocess(emptyToUndefined, z.url().default('https://openrouter.ai/api/v1')),
-    /** Modelos de fallback (separados por vírgula), enviados à OpenRouter em `models` após o principal. */
     OPENROUTER_FALLBACK_MODELS: z.preprocess(emptyToUndefined, z.string().default('')),
-    /** Roteamento de provedores da OpenRouter: provider.sort.by (price | throughput | latency). */
     OPENROUTER_PROVIDER_SORT: z.preprocess(emptyToUndefined, z.enum(['price', 'throughput', 'latency']).default('throughput')),
     OPENROUTER_HTTP_REFERER: z.preprocess(emptyToUndefined, z.string().default('')),
     OPENROUTER_APP_TITLE: z.preprocess(emptyToUndefined, z.string().default('AIOps Commander')),
     LLM_TEMPERATURE: z.preprocess(emptyToUndefined, z.coerce.number().min(0).max(2).default(0)),
-    /** provider = saída estruturada nativa do modelo (providerStrategy); tool = via tool calling (toolStrategy). */
     LLM_STRUCTURED_STRATEGY: z.enum(['provider', 'tool']).default('provider'),
     LLM_TIMEOUT_MS: intWithDefault(60_000),
     LLM_MAX_RETRIES: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(5).default(2)),
@@ -98,10 +94,6 @@ export class EnvValidationError extends Error {
   }
 }
 
-/**
- * Valida as variáveis de ambiente contra um schema Zod. Nunca inclui valores
- * nas mensagens de erro (apenas nomes de variáveis), para não vazar segredos.
- */
 export function parseEnv<S extends z.ZodType>(schema: S, source: NodeJS.ProcessEnv = process.env): z.infer<S> {
   const result = schema.safeParse(source);
   if (!result.success) {
@@ -110,7 +102,6 @@ export function parseEnv<S extends z.ZodType>(schema: S, source: NodeJS.ProcessE
   return result.data;
 }
 
-/** Ativa o tracing do LangSmith apenas se houver chave configurada. */
 export function configureLangSmith(env: LlmEnv): { enabled: boolean } {
   const enabled = Boolean(env.LANGSMITH_API_KEY) && env.LANGCHAIN_TRACING_V2 === 'true';
   process.env.LANGCHAIN_TRACING_V2 = enabled ? 'true' : 'false';

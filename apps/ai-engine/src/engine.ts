@@ -24,7 +24,6 @@ export interface EngineOptions {
   checkpointer: BaseCheckpointSaver;
   publisher: EventPublisher;
   embeddings: EmbeddingProvider;
-  /** Permite injetar um cliente LLM (testes). */
   llmClient?: LlmClient;
   approvalTtlMinutes?: number;
   verification?: { attempts: number; intervalMs: number };
@@ -38,7 +37,6 @@ export async function createPostgresCheckpointer(connectionString: string): Prom
   return saver;
 }
 
-/** Orquestra uma investigação ponta a ponta (chamado pelos workers BullMQ). */
 export class InvestigationEngine {
   constructor(private readonly o: EngineOptions) {}
 
@@ -93,19 +91,16 @@ export class InvestigationEngine {
     return buildApprovalGraph(deps, this.o.checkpointer);
   }
 
-  /** Inicia o grafo de aprovação até a pausa (interrupt) aguardando decisão humana. */
   async startApproval(plan: PlanRef): Promise<void> {
     await this.approvalGraph().invoke({ planId: plan.planId }, { configurable: { thread_id: approvalThreadId(plan.planId) } });
   }
 
-  /** Inicia o grafo de aprovação apenas se ainda não estiver pausado aguardando decisão (idempotente para retries). */
   async ensureApproval(plan: PlanRef): Promise<void> {
     const state = await this.approvalGraph().getState({ configurable: { thread_id: approvalThreadId(plan.planId) } });
     if (state.next.length > 0 || state.values?.outcome) return;
     await this.startApproval(plan);
   }
 
-  /** Retoma o grafo de aprovação com a decisão humana (já registrada pela API). */
   async resumeApproval(planId: string, decision: HumanDecision) {
     const graph = this.approvalGraph();
     const config = { configurable: { thread_id: approvalThreadId(planId) } };
@@ -116,10 +111,6 @@ export class InvestigationEngine {
     return { outcome: out.outcome, reason: out.reason };
   }
 
-  /**
-   * @param opts.finalAttempt quando false, uma falha devolve a investigação para QUEUED
-   * (o retry do BullMQ retoma do último checkpoint); na última tentativa marca FAILED.
-   */
   async runInvestigation(investigationId: string, opts: { finalAttempt?: boolean } = {}) {
     const finalAttempt = opts.finalAttempt ?? true;
     const { prisma } = this.o;
@@ -185,7 +176,6 @@ export class InvestigationEngine {
       );
       const config = { configurable: { thread_id: inv.threadId }, recursionLimit: 60 };
       const existing = await graph.getState(config);
-      // Retomada após falha do worker: continua do último checkpoint em vez de recomeçar.
       const finished = existing.next.length === 0 && existing.values?.outcome;
       const out = finished
         ? existing.values

@@ -1,6 +1,5 @@
 import { pino, type Logger, type LoggerOptions } from 'pino';
 
-/** Caminhos que nunca devem aparecer em logs. */
 export const REDACT_PATHS = [
   'password',
   'passwordHash',
@@ -43,7 +42,6 @@ export function createLogger(opts: CreateLoggerOptions): Logger {
   });
 }
 
-/** Remove valores com aparência de segredo de textos livres antes de logar/armazenar. */
 export function scrubSecrets(text: string): string {
   return text
     .replace(/(sk-or-[A-Za-z0-9-_]{8,})/g, '[REDACTED]')

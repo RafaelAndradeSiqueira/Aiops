@@ -1,6 +1,5 @@
 import { VALIDATION_THRESHOLDS, type ValidationState, type ValidationUpdate } from '../state.js';
 
-/** Ordena, rejeita hipóteses sem evidência e promove a líder só com score e margem suficientes. */
 export function createClassifyNode() {
   return (state: ValidationState): ValidationUpdate => {
     const sorted = [...state.hypotheses].sort((a, b) => b.score - a.score).map((h, i) => ({ ...h, rank: i + 1 }));

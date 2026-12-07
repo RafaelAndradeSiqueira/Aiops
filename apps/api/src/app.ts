@@ -26,7 +26,6 @@ export async function createApp() {
     });
     next();
   });
-  // Swagger: http://localhost:3000/docs
   const doc = new DocumentBuilder()
     .setTitle('AIOps Commander API')
     .setDescription('Investigação autônoma de incidentes com aprovação humana obrigatória. Envie `Authorization: Bearer <token>` e `X-Organization-Id`.')

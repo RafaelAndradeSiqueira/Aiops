@@ -2,7 +2,6 @@ import { analyzeRootCause } from '../../../agents/agents.js';
 import type { InvestigationRuntime } from '../runtime.js';
 import type { InvestigationGraphState, InvestigationUpdate } from '../state.js';
 
-/** Root Cause Analyst: hipóteses concorrentes a partir dos relatórios e evidências. */
 export function createRootCauseNode(runtime: InvestigationRuntime) {
   return async (state: InvestigationGraphState): Promise<InvestigationUpdate> => {
     runtime.sync(state);

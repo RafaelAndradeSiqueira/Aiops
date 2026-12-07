@@ -13,11 +13,6 @@ function assertAdmin(token: string | undefined) {
   if (a.length !== b.length || !timingSafeEqual(a, b)) throw new UnauthorizedException('Token administrativo inválido');
 }
 
-/**
- * Endpoints do laboratório:
- * - leitura pública: health, versão e histórico de deployments (fonte do Deployment MCP);
- * - administrativos (x-lab-admin-token): ativar/desativar cenários e operações de recuperação.
- */
 @Controller()
 export class LabController {
   constructor(
@@ -77,8 +72,6 @@ export class LabController {
     return { id, enabled: enable };
   }
 
-  // ───────────── Operações de recuperação (chamadas apenas pelo Recovery MCP) ─────────────
-
   @Post('lab/recovery/disable-feature-flag')
   async disableFlag(@Body() body: { flag?: string }, @Headers('x-lab-admin-token') token?: string) {
     assertAdmin(token);
@@ -116,7 +109,6 @@ export class LabController {
     assertAdmin(token);
     const min = Number(body.minDurationSeconds ?? 30);
     if (!Number.isInteger(min) || min < 1 || min > 3600) throw new BadRequestException('minDurationSeconds inválido');
-    // Restrito às conexões do PRÓPRIO serviço (application_name demo-api-*) que bloqueiam outras.
     const { rows } = await this.adminDb.query<{ pid: number; cancelled: boolean }>(
       'cancel_blocking',
       `SELECT pid, pg_cancel_backend(pid) AS cancelled

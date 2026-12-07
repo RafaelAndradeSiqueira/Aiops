@@ -1,9 +1,5 @@
 import { logger } from './logger.js';
 
-/**
- * Gerador de tráfego sintético contra o próprio serviço, para que métricas e
- * logs existam continuamente (como em produção). Desative com LAB_TRAFFIC=off.
- */
 export function startTraffic(baseUrl: string): () => void {
   if (process.env.LAB_TRAFFIC === 'off') return () => {};
   const routes: Array<{ method: 'GET' | 'POST'; path: () => string; weight: number }> = [

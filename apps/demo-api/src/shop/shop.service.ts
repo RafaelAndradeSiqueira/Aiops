@@ -22,11 +22,6 @@ interface Product {
   currency: string;
 }
 
-/**
- * Lógica de negócio do serviço de demonstração. Cada cenário altera um caminho
- * real de código: os sinais (erros, latência, conexões, CPU, locks) são produzidos
- * de fato e capturados por Prometheus, Loki e Postgres.
- */
 export class ShopService {
   private catalogCache: { at: number; data: unknown } | null = null;
   private leaked: Array<{ release: (destroy?: boolean | Error) => void }> = [];
@@ -38,7 +33,6 @@ export class ShopService {
     private readonly deployments: Deployments,
   ) {}
 
-  /** Loop de CPU (cenário high-cpu): hashing síncrono no event loop. */
   syncCpuWorker(): void {
     const on = this.flags.isOn('high-cpu');
     if (on && !this.cpuTimer) {
@@ -62,7 +56,6 @@ export class ShopService {
   }
 
   private priceOf(p: Product): number {
-    // Bug latente: assume que todo produto tem preço. SKU-13 não tem.
     const price = (p.price === null ? undefined : { value: Number(p.price) }) as { value: number } | undefined;
     return (price as { value: number }).value;
   }
@@ -93,7 +86,6 @@ export class ShopService {
     const client = await this.db.connect();
     const { rows } = await client.query('SELECT count(*)::int AS n FROM lab_orders WHERE status = $1', ['paid']);
     if (this.flags.isOn('connection-pool')) {
-      // Vazamento: em caso de "exportação em streaming" a conexão nunca é devolvida.
       this.leaked.push(client);
     } else {
       client.release();
@@ -101,19 +93,12 @@ export class ShopService {
     return { exported: rows[0]?.n ?? 0 };
   }
 
-  /**
-   * Usado por reset_connection_pool. As conexões vazadas continuam retiradas do pool antigo,
-   * e `pool.end()` não encerra clientes retirados: é preciso destruí-las explicitamente
-   * (`release(true)` fecha a conexão no Postgres), senão ficam ociosas indefinidamente.
-   */
   destroyLeakedConnections(): number {
     const n = this.leaked.length;
     for (const client of this.leaked) {
       try {
         client.release(true);
-      } catch {
-        // cliente já encerrado (ex.: conexão terminada pelo servidor)
-      }
+      } catch {}
     }
     this.leaked = [];
     return n;
@@ -121,7 +106,6 @@ export class ShopService {
 
   async catalog() {
     if (this.deployments.version === BAD_VERSION.version) {
-      // Regressão do v1.4.0: código de moeda inválido.
       const formatter = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRLX' });
       return { formatted: formatter.format(10) };
     }
@@ -132,7 +116,6 @@ export class ShopService {
     }
     cacheRequests.inc({ result: 'miss' });
     const since = this.flags.enabledSince('latency-degradation');
-    // Degradação progressiva: a janela agregada cresce com o tempo desde a ativação.
     const rowsToScan = bypassCache && since ? Math.min(20_000 + (Date.now() - since.getTime()) * 40, 300_000) : 20_000;
     const { rows } = await this.db.query(
       'catalog_aggregate',
@@ -165,7 +148,6 @@ export class ShopService {
     }
   }
 
-  /** Dependência "externa" simulada localmente (não toca infraestrutura de terceiros). */
   async carrierApi(): Promise<{ price: number }> {
     const delay = this.flags.isOn('dependency-timeout') ? 8000 : 40 + Math.random() * 60;
     await new Promise((r) => setTimeout(r, delay));
@@ -174,7 +156,6 @@ export class ShopService {
 
   async transferStock(direction: 'forward' | 'backward') {
     if (this.flags.isOn('deadlock')) {
-      // O job de rebalanceamento de estoque roda em paralelo, travando as linhas na ordem inversa.
       const [main] = await Promise.allSettled([this.runTransfer(direction), this.runTransfer(direction === 'forward' ? 'backward' : 'forward')]);
       if (main.status === 'rejected') throw main.reason;
       return main.value;

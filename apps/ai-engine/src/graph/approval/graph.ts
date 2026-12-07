@@ -11,11 +11,6 @@ import { createVerifyNode } from './nodes/verifyNode.js';
 import { createWaitDecisionNode } from './nodes/waitDecisionNode.js';
 import { ApprovalStateSchema, type ApprovalGraphState, type RecoveryDeps } from './state.js';
 
-/**
- * Recovery Approval Graph. A pausa usa interrupt() + checkpointer persistente:
- * a retomada pode ocorrer horas depois, em outro processo, via Command({ resume }).
- * Nenhum nó usa LLM.
- */
 export function buildApprovalGraph(deps: RecoveryDeps, checkpointer: BaseCheckpointSaver) {
   return new StateGraph({ stateSchema: ApprovalStateSchema })
     .addNode('receive_plan', createReceivePlanNode(deps))

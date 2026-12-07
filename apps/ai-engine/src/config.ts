@@ -1,10 +1,5 @@
 import type { LlmEnv } from '@aiops/config';
 
-/**
- * Configuração do modelo (mesmo formato do projeto de referência `03-medical-appointment-template`).
- * Diferença deliberada: os valores vêm do ambiente já validado por Zod (`@aiops/config`), nunca de
- * constantes no código, e a ausência da chave é um erro explícito (não um `console.assert`).
- */
 export type ModelConfig = {
   apiKey: string;
   baseURL: string;
@@ -18,7 +13,6 @@ export type ModelConfig = {
     };
   };
 
-  /** Primeiro = modelo principal; os demais são fallbacks repassados à OpenRouter em `models`. */
   models: string[];
   temperature: number;
   timeoutMs: number;

@@ -1,6 +1,5 @@
 import { usableEvidence, type ValidationState, type ValidationUpdate } from '../state.js';
 
-/** Cobertura = fração das fontes independentes (agentes) que sustentam a hipótese. */
 export function createCoverageNode() {
   return (state: ValidationState): ValidationUpdate => {
     const ok = usableEvidence(state);

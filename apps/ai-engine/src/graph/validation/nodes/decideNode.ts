@@ -1,7 +1,6 @@
 import type { Diagnosis } from '../../../persistence/ports.js';
 import type { ValidationState, ValidationUpdate } from '../state.js';
 
-/** Diagnóstico conclusivo só com hipótese MOST_LIKELY e evidências declaradas suficientes. */
 export function createDecideNode() {
   return (state: ValidationState): ValidationUpdate => {
     const top = state.hypotheses.find((h) => h.status === 'MOST_LIKELY');

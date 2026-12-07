@@ -7,7 +7,6 @@ import { HttpError } from '../shop/shop.service.js';
 
 const IGNORED = new Set(['/metrics', '/favicon.ico']);
 
-/** Métricas RED + log estruturado por requisição. */
 export function httpObservability(req: Request, res: Response, next: NextFunction) {
   if (IGNORED.has(req.path)) return next();
   const end = httpDuration.startTimer();

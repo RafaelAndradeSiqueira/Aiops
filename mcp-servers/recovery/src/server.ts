@@ -1,14 +1,5 @@
 import { audit, defineTool, httpJson, McpServer, NotConfiguredError, z } from '@aiops/mcp-common';
 
-/**
- * Recovery MCP — operações de recuperação de um CATÁLOGO FECHADO.
- *
- * Este servidor NUNCA é exposto a agentes LLM. Ele é iniciado apenas pelo executor
- * de recuperação dos workers, depois que o backend validou RBAC, aprovação, hash do
- * plano e pré-condições. Mesmo assim, cada chamada exige approvalId e planHash para
- * auditoria, e o servidor só executa se RECOVERY_EXECUTION_ENABLED=true.
- * Não há shell, SQL genérico ou execução de código fornecido pelo LLM.
- */
 const FLAGS = ['http-500', 'slow-query', 'connection-pool', 'high-cpu', 'bad-deployment', 'dependency-timeout', 'deadlock', 'latency-degradation'] as const;
 
 export function createRecoveryServer(env: NodeJS.ProcessEnv = process.env, fetchJson: typeof httpJson = httpJson): McpServer {

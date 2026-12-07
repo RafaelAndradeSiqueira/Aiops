@@ -13,10 +13,6 @@ export function memoryText(input: { serviceName: string; environment: string; sy
     .join('\n');
 }
 
-/**
- * Indexa na memória de longo prazo um incidente RESOLVIDO cuja recuperação foi
- * verificada. Hipóteses não confirmadas nunca são indexadas.
- */
 export async function indexResolvedIncident(
   prisma: PrismaClient,
   embeddings: EmbeddingProvider,

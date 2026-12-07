@@ -1,10 +1,6 @@
 import { REDACT_PATHS } from '@aiops/logger';
 import { pino, type Logger } from 'pino';
 
-/**
- * Logs estruturados (JSON) para stdout e, quando LOKI_URL estiver definido, enviados
- * ao Loki com labels de baixa cardinalidade (service, environment, level).
- */
 export function createLabLogger(): Logger {
   const lokiUrl = process.env.LOKI_URL;
   const targets: pino.TransportTargetOptions[] = [{ target: 'pino/file', options: { destination: 1 }, level: 'info' }];

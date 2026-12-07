@@ -7,7 +7,6 @@ export * from './vector.js';
 
 export interface CreatePrismaOptions {
   connectionString?: string;
-  /** Tamanho máximo do pool de conexões do driver pg. */
   max?: number;
 }
 

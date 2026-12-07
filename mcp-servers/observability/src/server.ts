@@ -1,11 +1,9 @@
 import { assertServiceAllowed, allowedServices, defineTool, httpJson, McpServer, NotConfiguredError, ScopeError, windowFrom, z } from '@aiops/mcp-common';
 
-/** Adaptador de métricas: isola o agente da implementação concreta (Prometheus). */
 export interface MetricsProvider {
   readonly name: string;
   instant(query: string, at?: Date): Promise<Array<{ labels: Record<string, string>; value: number }>>;
   range(query: string, start: Date, end: Date, stepSeconds: number): Promise<Array<{ labels: Record<string, string>; points: Array<[string, number]> }>>;
-  /** AST da consulta (usado para validar o escopo de tenant). */
   parse(query: string): Promise<unknown>;
   baseUrl: string;
 }
@@ -67,7 +65,6 @@ interface Matcher {
   value: string;
 }
 
-/** Coleta todos os seletores (vector/matrix) do AST retornado por /api/v1/parse_query. */
 export function collectSelectors(node: unknown, out: Matcher[][] = []): Matcher[][] {
   if (Array.isArray(node)) {
     for (const n of node) collectSelectors(n, out);
@@ -79,12 +76,6 @@ export function collectSelectors(node: unknown, out: Matcher[][] = []): Matcher[
   return out;
 }
 
-/**
- * Isolamento multi-tenant de PromQL: a consulta é analisada pelo PARSER do próprio
- * Prometheus (não por regex) e TODO seletor precisa de um matcher de igualdade
- * exata job="<permitido>" ou service="<permitido>". Matchers =~, != e !~ nesses
- * labels não concedem escopo.
- */
 export async function assertQueryScope(promql: string, provider: MetricsProvider) {
   const allowed = allowedServices();
   if (!allowed) return;
@@ -109,7 +100,6 @@ function summarize(points: Array<[string, number]>) {
   };
 }
 
-/** Consultas RED padrão (convenção de nomes documentada em docs/mcp/README.md). */
 export function serviceQueries(job: string) {
   const sel = `job="${job}"`;
   return {

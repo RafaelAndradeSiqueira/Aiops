@@ -9,11 +9,6 @@ export interface EvidenceRef {
   status: 'ok' | 'not_configured' | 'error';
 }
 
-/**
- * Estado do Root Cause Validation Graph (zod + registry do LangGraph, padrão do projeto de referência).
- * Objetos de domínio usam `z.custom<T>()`: já foram validados pelos schemas dos contratos e não
- * devem ser reescritos pela validação de atualização de estado do LangGraph.
- */
 export const ValidationStateSchema = z.object({
   analysis: z.custom<RootCauseAnalysis>(),
   evidence: z.custom<EvidenceRef[]>(),
@@ -31,7 +26,6 @@ export type ValidationUpdate = Partial<ValidationState>;
 
 export const VALIDATION_THRESHOLDS = { minScore: 0.35, minMargin: 0.05 } as const;
 
-/** Evidências com dados (status ok), indexadas por id. */
 export function usableEvidence(state: ValidationState) {
   return new Map(state.evidence.filter((e) => e.status === 'ok').map((e) => [e.id, e]));
 }

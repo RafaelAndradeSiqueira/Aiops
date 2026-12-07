@@ -1,6 +1,5 @@
 import type { ValidationState, ValidationUpdate } from '../state.js';
 
-/** Score determinístico: confiança, cobertura e suporte, penalizados por contradições. */
 export function createCompareNode() {
   return (state: ValidationState): ValidationUpdate => {
     const hypotheses = state.hypotheses.map((h) => {

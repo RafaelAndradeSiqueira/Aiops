@@ -3,10 +3,6 @@ import { runInvestigator } from '../../../agents/agents.js';
 import type { InvestigationRuntime } from '../runtime.js';
 import type { InvestigationUpdate, InvestigatorInput } from '../state.js';
 
-/**
- * Executa UM especialista (log/metrics/deployment/database). Recebe o payload do `Send`, não o
- * estado completo. Falhas viram relatório `failed` em vez de derrubar a investigação inteira.
- */
 export function createInvestigatorNode({ deps, registry }: InvestigationRuntime) {
   return async (input: InvestigatorInput): Promise<InvestigationUpdate> => {
     const { task, iteration, investigationId, incident } = input;

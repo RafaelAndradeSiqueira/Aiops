@@ -26,7 +26,6 @@ export interface SimilarIncident {
   similarity: number;
 }
 
-/** Busca por similaridade de cosseno, SEMPRE filtrada pela organização. */
 export async function findSimilarIncidents(
   prisma: PrismaClient,
   organizationId: string,

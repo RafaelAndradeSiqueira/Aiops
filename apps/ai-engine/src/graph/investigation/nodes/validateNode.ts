@@ -2,7 +2,6 @@ import { validateRootCause } from '../../validation/graph.js';
 import type { InvestigationRuntime } from '../runtime.js';
 import type { InvestigationGraphState, InvestigationUpdate } from '../state.js';
 
-/** Executa o Root Cause Validation Graph (determinístico) e persiste o ranking. */
 export function createValidateNode({ deps }: InvestigationRuntime) {
   return async (state: InvestigationGraphState): Promise<InvestigationUpdate> => {
     if (!state.analysis) throw new Error('validate: análise de causa raiz ausente no estado');

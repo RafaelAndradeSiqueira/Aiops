@@ -183,7 +183,6 @@ export class IncidentsController {
     return updated;
   }
 
-  /** Enfileira a investigação; a execução ocorre nos workers (nunca na requisição HTTP). */
   @Post(':id/investigations')
   @RequirePermission('investigations:start')
   async startInvestigation(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: StartInvestigationDto) {
@@ -279,7 +278,6 @@ export class InvestigationsController {
     });
   }
 
-  /** Server-Sent Events: progresso em tempo real publicado pelos workers via Redis pub/sub. */
   @Sse(':id/events')
   @AllowQueryToken()
   async stream(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string): Promise<Observable<MessageEvent>> {

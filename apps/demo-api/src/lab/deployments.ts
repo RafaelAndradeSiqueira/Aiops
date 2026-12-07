@@ -15,7 +15,6 @@ export interface DeploymentRow {
   kind: string;
 }
 
-/** Versão "defeituosa" usada pelo cenário bad-deployment. */
 export const BAD_VERSION = {
   version: 'v1.4.0',
   commit: 'd15ea5e',
@@ -24,7 +23,6 @@ export const BAD_VERSION = {
   files: ['src/catalog/currency.ts', 'src/catalog/catalog.service.ts', 'src/i18n/locales.ts'],
 };
 
-/** Registro de deployments do serviço (fonte do Deployment MCP no laboratório). */
 export class Deployments {
   private activeVersion = 'unknown';
   private activeCommit = 'unknown';
@@ -76,7 +74,6 @@ export class Deployments {
     );
   }
 
-  /** Rollback: reativa uma versão anterior existente no histórico. */
   async rollback(targetVersion: string): Promise<DeploymentRow> {
     const target = await this.get(targetVersion);
     if (!target) throw new Error(`Versão ${targetVersion} não existe no histórico`);

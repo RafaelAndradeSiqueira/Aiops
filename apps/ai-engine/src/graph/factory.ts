@@ -1,16 +1,3 @@
-/**
- * Ponto de entrada do LangGraph Studio / `langgraph dev` (mesmo papel do `graph/factory.ts` do
- * projeto de referência). NÃO é usado pela API nem pelos workers, que montam os grafos com as
- * integrações de cada organização (ver `engine.ts`).
- *
- * - `validation`: Root Cause Validation Graph (determinístico, sem dependências externas).
- * - `investigation`: Incident Investigation Graph contra o LABORATÓRIO local, usando somente os
- *   servidores MCP de LEITURA configurados pelo ambiente (PROMETHEUS_URL, LOKI_URL, DEMO_API_URL,
- *   LAB_READONLY_DATABASE_URL). Eventos e persistência vão para o console, não para o banco.
- *
- * O Recovery Approval Graph não é exposto aqui de propósito: ele executa operações de
- * recuperação e só roda pelo worker, depois de aprovação humana registrada e revalidada.
- */
 import { llmEnvSchema, parseEnv } from '@aiops/config';
 import { createLogger } from '@aiops/logger';
 import { createLlmClient } from '../llm/factory.js';
@@ -21,7 +8,6 @@ import type { EngineRepository } from '../persistence/ports.js';
 import { buildInvestigationGraph } from './investigation/graph.js';
 import { buildValidationGraph } from './validation/graph.js';
 
-// createLlmClient também liga o tracing do LangSmith quando LANGSMITH_API_KEY está definida.
 const env = parseEnv(llmEnvSchema);
 const logger = createLogger({ name: 'langgraph-studio' });
 
@@ -36,7 +22,6 @@ function studioIntegrations(): ResolvedIntegration[] {
   return list;
 }
 
-/** Repositório de console: o Studio mostra o estado do grafo; aqui só registramos os eventos. */
 const consoleRepository: EngineRepository = {
   agentStarted: async ({ agent, iteration }) => `studio-${agent}-${iteration}-${Date.now()}`,
   agentFinished: async () => {},

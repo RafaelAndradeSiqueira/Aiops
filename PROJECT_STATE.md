@@ -4,7 +4,7 @@ Atualizado: 2026-12-07
 
 ## Estado atual
 - **Fase atual:** 8 (testes, avaliação e entrega). As fases 0–7 estão concluídas (ver IMPLEMENTATION_PLAN.md).
-- **Última tarefa concluída:** consumo de LangChain/LangGraph/OpenRouter adaptado ao padrão do projeto de referência `03-medical-appointment-template` (`config.ts`, `services/openRouterService.ts`, `prompts/v1/`, `graph/*` com estado zod e nós em fábricas, `langgraph.json`). Ver `docs/agents/LLM_E_LANGGRAPH.md`.
+- **Última tarefa concluída:** remoção dos comentários do código TS/TSX (mantidos só os shebangs dos MCPs). Antes: consumo de LangChain/LangGraph/OpenRouter adaptado ao padrão do projeto de referência `03-medical-appointment-template` (`config.ts`, `services/openRouterService.ts`, `prompts/v1/`, `graph/*` com estado zod e nós em fábricas, `langgraph.json`). Ver `docs/agents/LLM_E_LANGGRAPH.md`.
 - **Antes disso:** documentação final (README e docs/*) e relatório final (`docs/RELATORIO_FINAL.md`).
 - **Correções de 2026-12-07:**
   - crash do demo-api com `57P01` (handler de erro em clientes retirados do pool);

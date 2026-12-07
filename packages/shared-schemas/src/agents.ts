@@ -15,7 +15,6 @@ export type InvestigatorAgentName = z.infer<typeof investigatorAgentSchema>;
 
 export const findingSeveritySchema = z.enum(['critical', 'high', 'medium', 'low', 'info']);
 
-/** `confidence` é uma avaliação interna do agente (0..1), não uma probabilidade calibrada. */
 export const confidenceSchema = z.number().min(0).max(1);
 
 export const findingSchema = z.object({
@@ -27,7 +26,6 @@ export const findingSchema = z.object({
 });
 export type Finding = z.infer<typeof findingSchema>;
 
-/** Contrato padrão de resposta dos agentes investigadores. */
 export const agentResultSchema = z.object({
   agentName: agentNameSchema,
   status: z.enum(['completed', 'partial', 'failed']),
@@ -38,7 +36,6 @@ export const agentResultSchema = z.object({
 });
 export type AgentResult = z.infer<typeof agentResultSchema>;
 
-/** Saída do Supervisor: quais investigadores acionar e com qual objetivo. */
 export const supervisorPlanSchema = z.object({
   summary: z.string().max(2000),
   tasks: z
@@ -77,7 +74,6 @@ export const hypothesisSchema = z.object({
 });
 export type HypothesisInput = z.infer<typeof hypothesisSchema>;
 
-/** Saída do Root Cause Analyst. */
 export const rootCauseAnalysisSchema = z.object({
   hypotheses: z.array(hypothesisSchema).min(1).max(6),
   mostLikelyIndex: z.number().int().min(0).nullable(),

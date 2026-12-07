@@ -10,7 +10,6 @@ import { Ctx, RequirePermission, type RequestContext } from '../common/context.j
 import { AuditService } from '../common/infra.js';
 import { PrismaService } from '../common/prisma.service.js';
 
-/** Campos aceitos por provedor: config (não sensível) e secrets (criptografados). */
 const SPEC: Record<IntegrationProvider, { config: string[]; secrets: string[] }> = {
   PROMETHEUS: { config: ['url'], secrets: ['token'] },
   LOKI: { config: ['url', 'tenant'], secrets: [] },
@@ -65,7 +64,6 @@ type Row = {
   projectId: string | null;
   createdAt: Date;
 };
-/** Nunca retorna segredos: apenas quais chaves estão configuradas. */
 function view(r: Row) {
   const secretKeys = r.secretsEncrypted ? Object.keys(decryptJson(r.secretsEncrypted, env.ENCRYPTION_KEY)) : [];
   return {
@@ -129,7 +127,6 @@ async function probe(
       }
     }
   } catch (err) {
-    // Mensagem genérica: erros brutos de rede/driver podem revelar topologia interna.
     const code = (err as { code?: string }).code;
     return {
       ok: false,
@@ -192,8 +189,6 @@ export class IntegrationsController {
     const current = await this.find(ctx, id);
     const currentConfig = (current.config ?? {}) as Record<string, string>;
     const endpointChanged = Object.entries(dto.config ?? {}).some(([k, v]) => k.toLowerCase().includes('url') && currentConfig[k] !== v);
-    // Trocar o endpoint exige reenviar TODOS os segredos já configurados; eles substituem os antigos
-    // (sem mescla), para que tokens existentes nunca sejam redirecionados a um novo host.
     const existingSecrets = decryptJson(current.secretsEncrypted, env.ENCRYPTION_KEY);
     const incoming = pick(current.provider, 'secrets', dto.secrets);
     if (endpointChanged) {

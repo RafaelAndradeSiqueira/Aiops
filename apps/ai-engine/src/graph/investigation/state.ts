@@ -21,12 +21,6 @@ export interface PlanRef {
 
 const concat = <T>(a: T[], b: T[]) => a.concat(b);
 
-/**
- * Estado do Incident Investigation Graph (zod + registry do LangGraph, padrão do projeto de referência).
- * Os nomes dos canais são os mesmos da versão anterior (Annotation), preservando a retomada de
- * checkpoints existentes no PostgresSaver. `reports`, `evidence` e `validationNotes` acumulam
- * (concat) porque os investigadores rodam em paralelo; os demais canais guardam o último valor.
- */
 export const InvestigationStateSchema = z.object({
   investigationId: z.string(),
   incident: z.custom<IncidentContext>(),
@@ -56,7 +50,6 @@ export const InvestigationStateSchema = z.object({
 export type InvestigationGraphState = z.infer<typeof InvestigationStateSchema>;
 export type InvestigationUpdate = Partial<InvestigationGraphState>;
 
-/** Payload enviado a cada investigador via `Send` (fan-out paralelo). */
 export interface InvestigatorInput {
   task: InvestigationTask;
   iteration: number;
@@ -76,7 +69,6 @@ export interface InvestigationDeps {
 
 export const INVESTIGATORS: InvestigatorAgentName[] = ['log_analyst', 'metrics_analyst', 'deployment_analyst', 'database_analyst'];
 
-/** Cada especialista roda no máximo uma vez por rodada; vale a primeira tarefa de cada agente. */
 export function uniqueByAgent(tasks: InvestigationTask[]): InvestigationTask[] {
   const byAgent = new Map<InvestigatorAgentName, InvestigationTask>();
   for (const task of tasks) if (!byAgent.has(task.agent)) byAgent.set(task.agent, task);

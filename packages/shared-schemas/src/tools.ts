@@ -1,10 +1,8 @@
 import type { InvestigatorAgentName } from './agents.js';
 
-/** Servidores MCP de leitura usados pelos agentes investigadores. */
 export const READ_MCP_SERVERS = ['observability', 'logs', 'github', 'sentry', 'database', 'deployment'] as const;
 export type ReadMcpServer = (typeof READ_MCP_SERVERS)[number];
 
-/** Nome qualificado `servidor__ferramenta` (compatível com nomes de tools de LLM). */
 export const qualifiedToolName = (server: string, tool: string) => `${server}__${tool}`;
 
 export const MCP_TOOLS: Record<ReadMcpServer, readonly string[]> = {
@@ -16,11 +14,6 @@ export const MCP_TOOLS: Record<ReadMcpServer, readonly string[]> = {
   deployment: ['get_deployment_history', 'get_deployment_details', 'compare_deployments'],
 };
 
-/**
- * Permissões de ferramentas por agente. Agentes compartilham servidores MCP, mas cada
- * agente só enxerga as ferramentas da sua allowlist. Nenhuma ferramenta de escrita
- * (Recovery MCP) é exposta a agentes LLM.
- */
 export const AGENT_TOOL_ALLOWLIST: Record<InvestigatorAgentName, readonly string[]> = {
   log_analyst: [
     qualifiedToolName('logs', 'search_logs'),
@@ -35,7 +28,6 @@ export const AGENT_TOOL_ALLOWLIST: Record<InvestigatorAgentName, readonly string
   database_analyst: [...MCP_TOOLS.database.map((t) => qualifiedToolName('database', t)), qualifiedToolName('observability', 'query_metrics')],
 };
 
-/** Envelope padrão de saída de todas as ferramentas MCP. */
 export interface ToolEnvelope<T = unknown> {
   status: 'ok' | 'not_configured' | 'error';
   provider: string;
@@ -45,10 +37,6 @@ export interface ToolEnvelope<T = unknown> {
   message?: string;
 }
 
-/**
- * Proteção contra SSRF no health check: apenas http/https e hosts explicitamente
- * permitidos (HEALTHCHECK_ALLOWED_HOSTS). Validado ao salvar e antes de cada requisição.
- */
 export function isAllowedHealthUrl(raw: string, allowedHosts: readonly string[]): boolean {
   let u: URL;
   try {
@@ -67,11 +55,6 @@ export const healthAllowedHosts = (env: string | undefined) =>
     .map((h) => h.trim())
     .filter(Boolean);
 
-/**
- * Allowlist de egress para integrações (Prometheus, Loki, GitHub, Sentry, Postgres...).
- * Entradas exatas ("localhost") ou por sufixo de domínio (".sentry.io").
- * Evita que um ADMIN aponte integrações (e os tokens delas) para hosts arbitrários (SSRF).
- */
 export const integrationAllowedHosts = (env: string | undefined) =>
   (env ?? 'localhost,127.0.0.1,api.github.com,sentry.io,.sentry.io')
     .split(',')
@@ -95,7 +78,6 @@ export function isAllowedIntegrationUrl(raw: string, allowedHosts: readonly stri
   return isAllowedEgressHost(u.hostname, allowedHosts);
 }
 
-/** Parâmetros aceitos na connection string Postgres de investigação (sem arquivos SSL, sockets ou hosts extras). */
 const PG_ALLOWED_PARAMS = new Set(['sslmode', 'application_name', 'connect_timeout', 'schema']);
 
 export function validatePostgresConnectionString(raw: string, allowedHosts: readonly string[]): { ok: true } | { ok: false; reason: string } {

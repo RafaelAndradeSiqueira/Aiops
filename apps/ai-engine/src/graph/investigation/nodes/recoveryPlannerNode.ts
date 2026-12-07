@@ -2,10 +2,6 @@ import { planRecovery } from '../../../agents/agents.js';
 import type { InvestigationRuntime } from '../runtime.js';
 import type { InvestigationGraphState, InvestigationUpdate } from '../state.js';
 
-/**
- * Recovery Planner: gera um plano a partir do catálogo fechado. O plano é persistido com hash
- * canônico e NÃO é executado aqui — a execução depende de aprovação humana (Approval Graph).
- */
 export function createRecoveryPlannerNode(runtime: InvestigationRuntime) {
   const { deps } = runtime;
   return async (state: InvestigationGraphState): Promise<InvestigationUpdate> => {

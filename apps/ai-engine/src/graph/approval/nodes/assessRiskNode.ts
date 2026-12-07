@@ -3,7 +3,6 @@ import { requirePlan, type ApprovalGraphState, type ApprovalUpdate } from '../st
 
 const RISK_ORDER = { low: 0, medium: 1, high: 2 } as const;
 
-/** Risco = máximo entre o declarado e o das operações do catálogo; produção eleva um nível. */
 export function createAssessRiskNode() {
   return async (state: ApprovalGraphState): Promise<ApprovalUpdate> => {
     const plan = requirePlan(state);

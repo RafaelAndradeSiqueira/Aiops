@@ -8,7 +8,6 @@ export interface LogLine {
   fields: Record<string, unknown>;
 }
 
-/** Adaptador de logs: isola os agentes do Loki. */
 export interface LogsProvider {
   readonly name: string;
   readonly baseUrl: string;
@@ -75,9 +74,7 @@ export function parseLine(ns: string, raw: string, stream: Record<string, string
     message = typeof obj.msg === 'string' ? obj.msg : raw;
     const { msg: _m, time: _t, level: _l, ...rest } = obj;
     fields = clip(rest) as Record<string, unknown>;
-  } catch {
-    /* linha não-JSON */
-  }
+  } catch {}
   const level = stream.level ?? stream.detected_level ?? 'unknown';
   return {
     timestamp,
@@ -88,7 +85,6 @@ export function parseLine(ns: string, raw: string, stream: Record<string, string
   };
 }
 
-/** Normaliza mensagens para agrupamento (remove números, ids, durações). */
 export function fingerprint(message: string): string {
   return message
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')

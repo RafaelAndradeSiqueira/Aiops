@@ -30,7 +30,6 @@ export interface VerificationResult {
   checks: Array<{ description: string; kind: string; passed: boolean; observed: number | string | null; threshold?: number }>;
 }
 
-/** Decisão humana entregue na retomada (registrada antes pela API). */
 export interface HumanDecision {
   approvalId: string;
   decision: 'APPROVED' | 'REJECTED';
@@ -42,7 +41,6 @@ export interface RiskAssessment {
   factors: string[];
 }
 
-/** Efeitos colaterais do grafo (persistência, execução via Recovery MCP, verificação, eventos). */
 export interface RecoveryDeps {
   loadPlan(planId: string): Promise<StoredPlan>;
   createPendingApproval(plan: StoredPlan, risk: RiskAssessment): Promise<{ approvalId: string; expiresAt: string }>;
@@ -56,10 +54,6 @@ export interface RecoveryDeps {
   publish(investigationId: string, type: InvestigationEventType, data: Record<string, unknown>): Promise<void>;
 }
 
-/**
- * Estado do Recovery Approval Graph (zod, padrão do projeto de referência). Mesmos nomes de canais
- * da versão anterior para que aprovações pausadas no PostgresSaver continuem retomáveis.
- */
 export const ApprovalStateSchema = z.object({
   planId: z.string(),
   plan: z.custom<StoredPlan | null>().default(null),

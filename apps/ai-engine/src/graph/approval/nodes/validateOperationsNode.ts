@@ -1,7 +1,6 @@
 import { recoveryOperationSchema } from '@aiops/shared-schemas';
 import { requirePlan, type ApprovalGraphState, type ApprovalUpdate } from '../state.js';
 
-/** Rejeita qualquer operação fora do catálogo fechado ou com parâmetros inválidos. */
 export function createValidateOperationsNode() {
   return async (state: ApprovalGraphState): Promise<ApprovalUpdate> => {
     for (const step of requirePlan(state).steps) {

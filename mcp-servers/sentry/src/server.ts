@@ -1,9 +1,5 @@
 import { defineTool, httpJson, McpServer, NotConfiguredError, z } from '@aiops/mcp-common';
 
-/**
- * Sentry MCP — consulta issues e eventos via API do Sentry.
- * Requer SENTRY_AUTH_TOKEN, SENTRY_ORG e SENTRY_PROJECT (SENTRY_BASE_URL opcional para self-hosted).
- */
 export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJson: typeof httpJson = httpJson): McpServer {
   const server = new McpServer({ name: 'aiops-sentry', version: '0.1.0' });
   const cfg = () => {

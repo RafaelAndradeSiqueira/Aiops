@@ -7,10 +7,6 @@ import { type AuthedRequest, IS_PUBLIC, NO_TENANT, PERMISSION, QUERY_TOKEN } fro
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * Guard global: (1) autenticação JWT, (2) resolução do tenant pela membership
- * real do usuário (header X-Organization-Id), (3) autorização RBAC.
- */
 @Injectable()
 export class AccessGuard implements CanActivate {
   constructor(
@@ -49,7 +45,6 @@ export class AccessGuard implements CanActivate {
     const membership = await this.prisma.client.organizationMember.findUnique({
       where: { organizationId_userId: { organizationId: orgId, userId: payload.sub } },
     });
-    // Mesmo erro para "organização inexistente" e "sem acesso": não revela a existência de outras organizações.
     if (!membership) throw new ForbiddenException('Sem acesso a esta organização');
     req.ctx = { userId: payload.sub, email: payload.email, organizationId: orgId, role: membership.role as Role, ip: req.ip };
 

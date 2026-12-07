@@ -36,7 +36,6 @@ export interface ExecutionSnapshot {
     planHash: string;
     status: string;
   };
-  /** Papel ATUAL do aprovador na organização (revalidado no momento da execução). */
   approverRole: Role | null;
   investigationStatus: string;
   incidentStatus: string;
@@ -44,10 +43,6 @@ export interface ExecutionSnapshot {
 
 export type AuthorizationResult = { ok: true; planHash: string } | { ok: false; reason: string };
 
-/**
- * Regra obrigatória de execução. Avaliada pelo backend (código), nunca pelo LLM.
- * Qualquer divergência entre aprovação e plano invalida a execução.
- */
 export function checkExecutionAuthorization(s: ExecutionSnapshot): AuthorizationResult {
   const { approval: a, plan: p } = s;
   if (a.status !== 'APPROVED') return { ok: false, reason: `Aprovação não está APPROVED (status ${a.status})` };

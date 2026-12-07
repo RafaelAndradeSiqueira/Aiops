@@ -1,11 +1,3 @@
-/**
- * Harness de avaliação: executa investigações REAIS contra o laboratório para os 8
- * cenários + 1 controle negativo (nenhum cenário ativo) e mede diagnóstico, plano e custo.
- *
- * Uso: `pnpm eval` (requer docker compose, demo-api, seed). Usa o LLM_MODE configurado.
- * Saída: docs/evaluation/results-<modo>-<timestamp>.{json,md}. Nada é inventado: cada
- * número vem da execução registrada; o arquivo JSON contém os dados brutos por caso.
- */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,7 +55,6 @@ const CASES: Case[] = [
   },
 ];
 
-// Descrição genérica e idêntica para todos os casos: não revela a causa ao sistema avaliado.
 const INCIDENT = {
   title: 'Degradação no serviço demo-api',
   description: 'Alerta de degradação no demo-api: usuários relatam erros e lentidão em algumas operações. Causa desconhecida.',
@@ -175,7 +166,6 @@ async function main() {
       log(
         `  → ${conclusive ? 'conclusivo' : 'inconclusivo'} ${category ?? '-'} | correto=${correct} | plano=${JSON.stringify(planOps)} | ${durationSec.toFixed(1)}s`,
       );
-      // Limpeza: o plano da avaliação nunca é executado.
       await prisma.approval.updateMany({
         where: { recoveryPlan: { investigationId: inv.id }, status: 'PENDING' },
         data: { status: 'INVALIDATED', invalidReason: 'Avaliação automática: plano não executado' },

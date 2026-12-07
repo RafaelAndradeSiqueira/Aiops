@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 
-/** Roteador mínimo baseado em hash (#/rota/:param). */
 export function useRoute() {
   const [hash, setHash] = useState(location.hash || '#/');
   useEffect(() => {

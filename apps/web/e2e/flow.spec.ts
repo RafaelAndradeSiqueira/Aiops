@@ -30,7 +30,6 @@ test('OWNER abre incidente e vê a página de detalhe com ações', async ({ pag
   await expect(page.getByRole('heading', { name: new RegExp(title) })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Iniciar investigação' })).toBeEnabled();
   await expect(page.getByText('incident.created')).toBeVisible();
-  // fecha para não deixar incidentes abertos no laboratório
   await page.getByRole('button', { name: 'Fechar' }).click();
   await expect(page.getByText('CLOSED').first()).toBeVisible();
 });

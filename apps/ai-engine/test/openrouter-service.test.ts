@@ -8,7 +8,6 @@ import { buildModelConfig } from '../src/config.js';
 import { OpenRouterService } from '../src/services/openRouterService.js';
 import { Budget, withBudget, type LlmClient } from '../src/llm/types.js';
 
-// Chave fictícia usada só neste teste; nenhuma requisição sai da máquina.
 const FAKE_KEY = 'sk-or-teste-local-0000';
 
 const env = (over: Record<string, string> = {}) =>
@@ -53,7 +52,6 @@ describe('OpenRouterService', () => {
   });
 
   it('generateStructured devolve {success:false} em falha de rede, sem lançar nem vazar a chave', async () => {
-    // Porta local fechada: a conexão é recusada imediatamente.
     const service = new OpenRouterService({ ...buildModelConfig(env()), baseURL: 'http://127.0.0.1:9/api/v1', maxRetries: 0, timeoutMs: 3000 });
     const result = await service.generateStructured('sistema', 'usuário', z.object({ ok: z.boolean() }));
     expect(result.success).toBe(false);
@@ -63,7 +61,6 @@ describe('OpenRouterService', () => {
 
   it.each(['provider', 'tool'] as const)('contabiliza os tokens de uma resposta rejeitada e faz uma única requisição (estratégia %s)', async (strategy) => {
     let requests = 0;
-    // Servidor local no formato da API de chat: responde conteúdo fora do schema, com uso informado.
     const server = createServer((req, res) => {
       req.resume();
       req.on('end', () => {

@@ -5,10 +5,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { PrismaService } from '../src/common/prisma.service.js';
 
-/**
- * Testes de integração da API contra o Postgres/Redis do docker compose,
- * usando os dados do seed (`pnpm db:seed`). Não chamam LLM nem executam recuperação.
- */
 const PASSWORD = process.env.SEED_PASSWORD ?? 'aiops-lab-2026';
 let app: INestApplication;
 let http: ReturnType<typeof request>;

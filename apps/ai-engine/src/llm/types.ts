@@ -26,19 +26,13 @@ export interface Usage {
   outputTokens: number;
 }
 
-/** Contexto passado ao cliente (útil para o modo rule-based e para tags de tracing). */
 export interface CallContext {
   agent: string;
   purpose: 'tools' | 'structured';
-  /** Evidências coletadas até agora (somente para o modo rule-based). */
   evidence?: ReadonlyArray<{ id: string; resource: string; provider: string; data: unknown; agent: string }>;
   meta?: Record<string, unknown>;
 }
 
-/**
- * Abstração mínima sobre o provedor de LLM. Isola o motor do SDK concreto,
- * permite trocar o modelo por configuração e executar testes sem credenciais.
- */
 export interface LlmClient {
   readonly mode: 'openrouter' | 'rule-based' | 'scripted';
   readonly model: string;
@@ -53,7 +47,6 @@ export class BudgetExceededError extends Error {
   }
 }
 
-/** Controle de custos/limites por investigação. */
 export class Budget {
   llmCalls = 0;
   toolCalls = 0;
@@ -66,7 +59,6 @@ export class Budget {
     return this.inputTokens + this.outputTokens;
   }
 
-  /** Custo estimado em USD (somente se os preços por milhão de tokens forem configurados). */
   get costUsd(): number | null {
     const { pricePerMTokIn: pi, pricePerMTokOut: po } = this.limits;
     if (pi === undefined || po === undefined) return null;
@@ -89,7 +81,6 @@ export class Budget {
   }
 }
 
-/** Envolve um LlmClient aplicando o orçamento a cada chamada. */
 export function withBudget(client: LlmClient, budget: Budget): LlmClient {
   return {
     mode: client.mode,
@@ -107,7 +98,6 @@ export function withBudget(client: LlmClient, budget: Budget): LlmClient {
         budget.record(r.usage);
         return r;
       } catch (err) {
-        // Tokens consumidos por uma chamada que falhou (ex.: saída inválida) também contam.
         const usage = (err as { usage?: Usage }).usage;
         if (usage) budget.record(usage);
         throw err;

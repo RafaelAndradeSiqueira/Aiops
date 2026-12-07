@@ -17,7 +17,6 @@ import * as rootCausePrompt from '../prompts/v1/rootCause.js';
 import type { IncidentContext } from '../prompts/v1/shared.js';
 import * as supervisorPrompt from '../prompts/v1/supervisor.js';
 
-/** Chamada estruturada com uma nova tentativa informando o erro de validação ao modelo. */
 export async function structuredWithRetry<S extends z.ZodType>(
   llm: LlmClient,
   messages: ChatMessage[],
@@ -58,11 +57,6 @@ export interface InvestigatorDeps {
   onEvidence?: (e: EvidenceRecord) => Promise<void> | void;
 }
 
-/**
- * Executa um agente investigador: loop limitado de tool-calling (apenas ferramentas
- * da allowlist do agente) seguido de relatório estruturado validado por Zod.
- * Findings que citam evidências inexistentes ou sem dados são descartados.
- */
 export async function runInvestigator(
   agent: InvestigatorAgentName,
   objective: string,

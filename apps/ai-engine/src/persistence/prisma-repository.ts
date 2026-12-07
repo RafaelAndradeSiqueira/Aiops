@@ -8,7 +8,6 @@ export type EventPublisher = (event: InvestigationEvent) => Promise<void>;
 
 const json = (v: unknown) => v as Prisma.InputJsonValue;
 
-/** Implementação Prisma da porta de persistência do motor (escopo: uma organização). */
 export class PrismaEngineRepository implements EngineRepository {
   constructor(
     private readonly prisma: PrismaClient,
