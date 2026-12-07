@@ -15,5 +15,4 @@ apps/web/playwright-report/
 .turbo/
 tmp/
 
-# artefatos locais de testes manuais
 tmp-*

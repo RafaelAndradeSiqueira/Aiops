@@ -1,7 +1,3 @@
-// AIOps Commander — modelo de dados da plataforma.
-// Todos os registros de negócio carregam organizationId para isolamento multi-tenant.
-// Timestamps são armazenados como timestamptz (UTC).
-
 generator client {
   provider               = "prisma-client"
   output                 = "../src/generated/prisma"
@@ -182,7 +178,6 @@ model Service {
   name           String
   environment    String
   description    String?
-  /// Rótulos usados para localizar sinais do serviço nas ferramentas (ex.: {"prometheusJob":"demo-api","lokiService":"demo-api"})
   telemetry      Json     @default("{}")
   healthUrl      String?  @map("health_url")
   repository     String?
@@ -205,9 +200,7 @@ model Integration {
   projectId        String?             @map("project_id") @db.Uuid
   provider         IntegrationProvider
   name             String
-  /// Configuração não sensível (URLs, nomes de repositório etc.)
   config           Json                @default("{}")
-  /// Segredos criptografados com AES-256-GCM (nunca retornados pela API)
   secretsEncrypted String?             @map("secrets_encrypted")
   status           IntegrationStatus   @default(UNKNOWN)
   statusMessage    String?             @map("status_message")
@@ -257,7 +250,6 @@ model Investigation {
   organizationId String              @map("organization_id") @db.Uuid
   incidentId     String              @map("incident_id") @db.Uuid
   status         InvestigationStatus @default(QUEUED)
-  /// thread_id usado pelo checkpointer do LangGraph
   threadId       String              @unique @map("thread_id")
   idempotencyKey String              @unique @map("idempotency_key")
   llmMode        String              @map("llm_mode")
@@ -324,9 +316,7 @@ model Evidence {
   integrationId    String?   @map("integration_id") @db.Uuid
   resource         String
   type             String
-  /// Momento a que o dado se refere (ex.: fim da janela consultada)
   timestamp        DateTime  @db.Timestamptz(3)
-  /// Conteúdo relevante (truncado); a fonte completa é referenciada por sourceReference
   content          Json
   sourceReference  String    @map("source_reference")
   collectedAt      DateTime  @default(now()) @map("collected_at") @db.Timestamptz(3)
@@ -381,7 +371,6 @@ model RecoveryPlan {
   expectedImpact   String             @map("expected_impact")
   verification     Json
   rollbackStrategy String             @map("rollback_strategy")
-  /// SHA-256 do JSON canônico (org, serviço, ambiente, versão, passos e parâmetros)
   planHash         String             @map("plan_hash")
   status           RecoveryPlanStatus @default(DRAFT)
   executionResult  Json?              @map("execution_result")
@@ -441,7 +430,6 @@ model IncidentHistory {
   @@map("incident_history")
 }
 
-/// Memória de longo prazo: somente incidentes resolvidos com causa raiz confirmada.
 model IncidentEmbedding {
   id              String                       @id @default(uuid()) @db.Uuid
   organizationId  String                       @map("organization_id") @db.Uuid
