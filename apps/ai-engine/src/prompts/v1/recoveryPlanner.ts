@@ -1,8 +1,7 @@
-import { RECOVERY_OPERATIONS, recoveryPlanDraftSchema, type RecoveryPlanDraft } from '@aiops/shared-schemas';
+import { RECOVERY_OPERATIONS, recoveryPlanDraftSchema } from '@aiops/shared-schemas';
 import { incidentPayload, SECURITY_RULES, untrusted, type IncidentContext } from './shared.js';
 
 export const RecoveryPlanSchema = recoveryPlanDraftSchema;
-export type RecoveryPlanData = RecoveryPlanDraft;
 
 export const getSystemPrompt = () => {
   return JSON.stringify({

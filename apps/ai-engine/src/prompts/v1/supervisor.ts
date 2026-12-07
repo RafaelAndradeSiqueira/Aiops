@@ -1,8 +1,7 @@
-import { supervisorPlanSchema, type SupervisorPlan } from '@aiops/shared-schemas';
+import { supervisorPlanSchema } from '@aiops/shared-schemas';
 import { incidentPayload, SECURITY_RULES, type IncidentContext } from './shared.js';
 
 export const SupervisorPlanSchema = supervisorPlanSchema;
-export type SupervisorPlanData = SupervisorPlan;
 
 export const getSystemPrompt = () => {
   return JSON.stringify({

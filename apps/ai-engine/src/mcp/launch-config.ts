@@ -55,6 +55,19 @@ export function buildReadServers(integrations: ResolvedIntegration[], allowedSer
 }
 
 /** Sessão do Recovery MCP — usada SOMENTE pelo executor após validação completa. */
+/** Integração que alimenta cada servidor MCP de leitura (gravada em cada evidência). */
+export function integrationIdsByServer(integrations: ResolvedIntegration[]): Record<string, string | undefined> {
+  const idOf = (p: ResolvedIntegration['provider']) => integrations.find((i) => i.provider === p)?.id;
+  return {
+    observability: idOf('PROMETHEUS'),
+    logs: idOf('LOKI'),
+    github: idOf('GITHUB'),
+    sentry: idOf('SENTRY'),
+    database: idOf('POSTGRES'),
+    deployment: idOf('LAB_DEPLOYMENTS'),
+  };
+}
+
 export function buildRecoveryServer(integrations: ResolvedIntegration[]): McpServerLaunch {
   const rec = integrations.find((i) => i.provider === 'LAB_RECOVERY');
   const e: Record<string, string> = { RECOVERY_EXECUTION_ENABLED: 'true' };

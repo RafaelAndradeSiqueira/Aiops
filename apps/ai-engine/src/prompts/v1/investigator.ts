@@ -1,10 +1,9 @@
-import { agentResultSchema, type AgentResult, type InvestigatorAgentName } from '@aiops/shared-schemas';
+import { agentResultSchema, type InvestigatorAgentName } from '@aiops/shared-schemas';
 import { incidentPayload, SECURITY_RULES, type IncidentContext } from './shared.js';
 
 export const AgentResultSchema = agentResultSchema;
-export type AgentResultData = AgentResult;
 
-export const AGENT_ROLES: Record<InvestigatorAgentName, string> = {
+const AGENT_ROLES: Record<InvestigatorAgentName, string> = {
   log_analyst:
     'Log Analyst: pesquise logs e erros, identifique erros recorrentes, agrupe erros semelhantes, analise stack traces e padrões temporais e compare com o período anterior ao incidente.',
   metrics_analyst:

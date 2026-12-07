@@ -14,17 +14,8 @@ export interface CallOptions {
 
 export type StructuredResult<T> = { success: true; data: T; usage: Usage } | { success: false; error: string; usage: Usage };
 
-const ZERO: Usage = { inputTokens: 0, outputTokens: 0 };
-
 /** Agente de saída estruturada sem tools: uma chamada ao modelo e fim. Margem pequena para os nós internos. */
 const AGENT_RECURSION_LIMIT = 5;
-
-function usageOf(messages: BaseMessage[]): Usage {
-  return messages.reduce<Usage>((acc, m) => {
-    const u = AIMessage.isInstance(m) ? m.usage_metadata : undefined;
-    return { inputTokens: acc.inputTokens + (u?.input_tokens ?? 0), outputTokens: acc.outputTokens + (u?.output_tokens ?? 0) };
-  }, ZERO);
-}
 
 /**
  * Serviço OpenRouter (mesmo padrão do projeto de referência): um `ChatOpenAI` apontado para a
@@ -136,6 +127,6 @@ export class OpenRouterService {
         )
       : this.llmClient;
     const message = (await bound.invoke(messages, { runName: options?.runName, tags: options?.tags, metadata: options?.metadata })) as AIMessage;
-    return { message, usage: usageOf([message]) };
+    return { message, usage: { inputTokens: message.usage_metadata?.input_tokens ?? 0, outputTokens: message.usage_metadata?.output_tokens ?? 0 } };
   }
 }

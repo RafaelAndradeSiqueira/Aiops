@@ -11,7 +11,7 @@ import type { PlanRef } from './graph/investigation/state.js';
 import { createLlmClient } from './llm/factory.js';
 import { Budget, withBudget, type LlmClient } from './llm/types.js';
 import { McpHub } from './mcp/hub.js';
-import { buildReadServers, buildRecoveryServer, type ResolvedIntegration } from './mcp/launch-config.js';
+import { buildReadServers, buildRecoveryServer, integrationIdsByServer, type ResolvedIntegration } from './mcp/launch-config.js';
 import type { EmbeddingProvider } from './memory/embeddings.js';
 import { recallSimilarIncidents } from './memory/incident-memory.js';
 import { PrismaEngineRepository, type EventPublisher } from './persistence/prisma-repository.js';
@@ -170,14 +170,6 @@ export class InvestigationEngine {
     };
 
     const hub = await McpHub.launch(buildReadServers(integrations, await this.serviceLabels(inv.organizationId)));
-    const serverToIntegration: Record<string, string | undefined> = {
-      observability: integrations.find((i) => i.provider === 'PROMETHEUS')?.id,
-      logs: integrations.find((i) => i.provider === 'LOKI')?.id,
-      github: integrations.find((i) => i.provider === 'GITHUB')?.id,
-      sentry: integrations.find((i) => i.provider === 'SENTRY')?.id,
-      database: integrations.find((i) => i.provider === 'POSTGRES')?.id,
-      deployment: integrations.find((i) => i.provider === 'LAB_DEPLOYMENTS')?.id,
-    };
     try {
       const graph = buildInvestigationGraph(
         {
@@ -185,7 +177,7 @@ export class InvestigationEngine {
           budget,
           hub,
           repo,
-          integrationIds: serverToIntegration,
+          integrationIds: integrationIdsByServer(integrations),
           maxIterations: this.o.llmEnv.INVESTIGATION_MAX_ITERATIONS,
           maxToolCalls: this.o.llmEnv.AGENT_MAX_TOOL_CALLS,
         },

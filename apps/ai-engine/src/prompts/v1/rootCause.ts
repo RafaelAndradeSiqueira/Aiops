@@ -1,8 +1,7 @@
-import { rootCauseAnalysisSchema, type RootCauseAnalysis } from '@aiops/shared-schemas';
+import { rootCauseAnalysisSchema } from '@aiops/shared-schemas';
 import { incidentPayload, SECURITY_RULES, untrusted, type IncidentContext } from './shared.js';
 
 export const RootCauseAnalysisSchema = rootCauseAnalysisSchema;
-export type RootCauseAnalysisData = RootCauseAnalysis;
 
 export const getSystemPrompt = () => {
   return JSON.stringify({

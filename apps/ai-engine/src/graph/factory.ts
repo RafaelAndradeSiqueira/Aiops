@@ -16,7 +16,7 @@ import { createLogger } from '@aiops/logger';
 import { createLlmClient } from '../llm/factory.js';
 import { Budget, withBudget } from '../llm/types.js';
 import { McpHub } from '../mcp/hub.js';
-import { buildReadServers, type ResolvedIntegration } from '../mcp/launch-config.js';
+import { buildReadServers, integrationIdsByServer, type ResolvedIntegration } from '../mcp/launch-config.js';
 import type { EngineRepository } from '../persistence/ports.js';
 import { buildInvestigationGraph } from './investigation/graph.js';
 import { buildValidationGraph } from './validation/graph.js';
@@ -68,12 +68,7 @@ export const investigation = buildInvestigationGraph({
   budget,
   hub,
   repo: consoleRepository,
-  integrationIds: {
-    observability: integrations.find((i) => i.provider === 'PROMETHEUS')?.id,
-    logs: integrations.find((i) => i.provider === 'LOKI')?.id,
-    database: integrations.find((i) => i.provider === 'POSTGRES')?.id,
-    deployment: integrations.find((i) => i.provider === 'LAB_DEPLOYMENTS')?.id,
-  },
+  integrationIds: integrationIdsByServer(integrations),
   maxIterations: env.INVESTIGATION_MAX_ITERATIONS,
   maxToolCalls: env.AGENT_MAX_TOOL_CALLS,
 });

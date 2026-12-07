@@ -4,7 +4,7 @@ import type { ModelConfig } from '../config.js';
 import { OpenRouterService } from '../services/openRouterService.js';
 import type { CallContext, ChatMessage, LlmClient, ToolSpec, Usage } from './types.js';
 
-export function toLangChainMessages(messages: ChatMessage[]): BaseMessage[] {
+function toLangChainMessages(messages: ChatMessage[]): BaseMessage[] {
   return messages.map((m) => {
     switch (m.role) {
       case 'system':
@@ -32,8 +32,8 @@ export class OpenRouterLlmClient implements LlmClient {
   readonly model: string;
   private readonly service: OpenRouterService;
 
-  constructor(config: ModelConfig, service?: OpenRouterService) {
-    this.service = service ?? new OpenRouterService(config);
+  constructor(config: ModelConfig) {
+    this.service = new OpenRouterService(config);
     this.model = config.models.join(' → ');
   }
 

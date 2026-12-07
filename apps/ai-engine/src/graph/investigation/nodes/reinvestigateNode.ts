@@ -1,6 +1,6 @@
 import type { InvestigatorAgentName } from '@aiops/shared-schemas';
 import type { InvestigationRuntime } from '../runtime.js';
-import { INVESTIGATORS, type InvestigationGraphState, type InvestigationTask, type InvestigationUpdate } from '../state.js';
+import { INVESTIGATORS, uniqueByAgent, type InvestigationGraphState, type InvestigationTask, type InvestigationUpdate } from '../state.js';
 
 /** Nova rodada: tarefas pedidas pelo Root Cause Analyst, ou lacunas apontadas pelos analistas. */
 export function createReinvestigateNode({ deps }: InvestigationRuntime) {
@@ -16,8 +16,7 @@ export function createReinvestigateNode({ deps }: InvestigationRuntime) {
     const finalTasks = tasks.length
       ? tasks
       : INVESTIGATORS.map((agent) => ({ agent, objective: 'Coletar evidências adicionais que confirmem ou refutem as hipóteses atuais.' }));
-    const seen = new Set<string>();
-    const dedup = finalTasks.filter((t) => (seen.has(t.agent) ? false : (seen.add(t.agent), true)));
+    const dedup = uniqueByAgent(finalTasks);
     await deps.repo.publish(state.investigationId, 'investigation.reinvestigate', {
       iteration: state.iteration + 1,
       tasks: dedup,

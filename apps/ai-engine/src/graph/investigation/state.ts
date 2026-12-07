@@ -75,3 +75,10 @@ export interface InvestigationDeps {
 }
 
 export const INVESTIGATORS: InvestigatorAgentName[] = ['log_analyst', 'metrics_analyst', 'deployment_analyst', 'database_analyst'];
+
+/** Cada especialista roda no máximo uma vez por rodada; vale a primeira tarefa de cada agente. */
+export function uniqueByAgent(tasks: InvestigationTask[]): InvestigationTask[] {
+  const byAgent = new Map<InvestigatorAgentName, InvestigationTask>();
+  for (const task of tasks) if (!byAgent.has(task.agent)) byAgent.set(task.agent, task);
+  return [...byAgent.values()];
+}
