@@ -125,6 +125,8 @@ function useLiveEvents(id: string, onEvent: () => void) {
   const [events, setEvents] = useState<LiveEvent[]>([]);
   const [connected, setConnected] = useState(false);
   useEffect(() => {
+    setEvents([]);
+    setConnected(false);
     const es = new EventSource(eventsUrl(id));
     es.addEventListener('ready', () => setConnected(true));
     es.addEventListener('investigation', (m) => {
