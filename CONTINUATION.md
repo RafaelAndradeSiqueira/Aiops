@@ -19,13 +19,16 @@
 ## Comandos
 - Subir o ambiente: `docker compose up -d`; `pnpm build`; `pnpm dev:demo`; `pnpm dev:api`; `pnpm dev:workers`; `pnpm dev:web`.
 - Testes:
-  - `pnpm --filter @aiops/ai-engine test` (28);
+  - `pnpm --filter @aiops/ai-engine test` (33);
   - `pnpm --filter @aiops/api test` (13);
   - `pnpm --filter @aiops/ai-engine test:integration` (8, requer o laboratório);
   - `pnpm test:e2e` (5, Edge, requer a stack).
+- LangGraph Studio: `cd apps/ai-engine && pnpm langgraph:serve` (grafos de validação e investigação; o de aprovação não é exposto).
 - Avaliação: `pnpm eval` (cerca de 55 min). Para rodar só alguns casos, `EVAL_ONLY=control-no-incident,deadlock`.
 
 ## Não repetir
+- Não trocar o loop de ferramentas dos investigadores por `createAgent` com tools: ele executaria as ferramentas sem allowlist/orçamento/registro de evidências.
+- Não renomear nós nem canais dos grafos: checkpoints existentes no PostgresSaver dependem desses nomes.
 - Não iniciar o grafo de aprovação dentro de um nó do grafo de investigação: o `interrupt()` propaga ao pai.
 - Não usar `:` em jobIds do BullMQ.
 - Não rodar o controle negativo da avaliação logo depois de um cenário ativo. Deixe todos os cenários desligados por mais de 4 min antes.

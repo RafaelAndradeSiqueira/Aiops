@@ -77,6 +77,9 @@ O `.env.example` não traz nenhum valor secreto. O `.env` está no `.gitignore`.
 | `ENCRYPTION_KEY` | 32 bytes em base64: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
 | `LAB_ADMIN_TOKEN` | Qualquer valor aleatório longo. É o token que o Recovery MCP usa nos endpoints administrativos do laboratório. |
 | `LLM_MODE` | `openrouter` (precisa de `OPENROUTER_API_KEY`) ou `rule-based` (modo controlado, sem LLM) |
+| `OPENROUTER_MODEL` / `OPENROUTER_FALLBACK_MODELS` | Modelo principal e fallbacks (separados por vírgula), tentados em ordem pela OpenRouter |
+| `OPENROUTER_PROVIDER_SORT` | Roteamento de provedor: `price`, `throughput` ou `latency` |
+| `LLM_STRUCTURED_STRATEGY` | `provider` (JSON schema nativo) ou `tool` (para modelos sem suporte nativo) |
 
 Variáveis opcionais:
 - `OPENROUTER_API_KEY` e `OPENROUTER_MODEL`.

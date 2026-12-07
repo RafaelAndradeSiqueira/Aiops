@@ -38,6 +38,13 @@ React/Vite: dashboard, catálogo, integrações, incidentes, investigação ao v
 - ✅ Documentação: README, docs/architecture, agents, mcp, api, security, evaluation; relatório final `docs/RELATORIO_FINAL.md`.
 - ⬜ (bloqueado por credencial) Avaliação em modo OpenRouter.
 
+## Fase 9 — Padrão LangChain/LangGraph/OpenRouter da referência ✅
+- `ModelConfig` + `OpenRouterService` (fallback de modelos, roteamento de provedor, `createAgent` + `providerStrategy`).
+- Prompts versionados em `prompts/v1` (JSON + schema co-localizado).
+- Grafos em `graph/<nome>/{state,graph}.ts` + `nodes/*Node.ts`, estado zod com `registry`.
+- `langgraph.json` + `graph/factory.ts` para o LangGraph Studio.
+- ⚠️ O modo OpenRouter segue sem execução real (sem chave).
+
 ## Problemas encontrados
 - pnpm 12 ignora build scripts → `allowBuilds` (inclui `@scarf/scarf: false`).
 - Porta 5432 ocupada → compose publica 5433.

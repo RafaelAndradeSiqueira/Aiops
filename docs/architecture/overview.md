@@ -76,7 +76,7 @@ Cada transição publica um evento no Redis (canal por investigação). A API re
 
 ## Modos de LLM
 
-- `LLM_MODE=openrouter`: chamadas via `@langchain/openai` apontando para OpenRouter. Inclui timeout, retry, orçamento de chamadas, tokens e custo, e tracing LangSmith opcional. **Este modo nunca foi exercitado neste repositório**, porque não havia chave.
+- `LLM_MODE=openrouter`: `OpenRouterService` (`ChatOpenAI` apontando para OpenRouter, com modelos de fallback e roteamento de provedor; saída estruturada via `createAgent` + `providerStrategy`). Detalhes em `docs/agents/LLM_E_LANGGRAPH.md`. Inclui timeout, retry, orçamento de chamadas, tokens e custo, e tracing LangSmith opcional. **Este modo nunca foi exercitado neste repositório**, porque não havia chave.
 - `LLM_MODE=rule-based`: implementação determinística da mesma interface `LlmClient` (`apps/ai-engine/src/llm/rule-based.ts`). Ela escolhe ferramentas e propõe hipóteses a partir de padrões nas evidências reais. É útil para testar o pipeline de ponta a ponta sem custo, mas **não é um modelo de IA**. A UI mostra o badge do modo e troca o rótulo "Chamadas LLM" por "Chamadas ao motor de regras".
 
 Os dois modos passam pelos mesmos validadores Zod, pelo mesmo subgrafo de validação e pelas mesmas barreiras de autorização.

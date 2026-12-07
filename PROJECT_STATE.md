@@ -4,7 +4,8 @@ Atualizado: 2026-12-07
 
 ## Estado atual
 - **Fase atual:** 8 (testes, avaliação e entrega). As fases 0–7 estão concluídas (ver IMPLEMENTATION_PLAN.md).
-- **Última tarefa concluída:** documentação final (README e docs/*) e relatório final (`docs/RELATORIO_FINAL.md`).
+- **Última tarefa concluída:** consumo de LangChain/LangGraph/OpenRouter adaptado ao padrão do projeto de referência `03-medical-appointment-template` (`config.ts`, `services/openRouterService.ts`, `prompts/v1/`, `graph/*` com estado zod e nós em fábricas, `langgraph.json`). Ver `docs/agents/LLM_E_LANGGRAPH.md`.
+- **Antes disso:** documentação final (README e docs/*) e relatório final (`docs/RELATORIO_FINAL.md`).
 - **Correções de 2026-12-07:**
   - crash do demo-api com `57P01` (handler de erro em clientes retirados do pool);
   - checagem de estabilidade tardia passa a contar 409;
@@ -21,7 +22,7 @@ Atualizado: 2026-12-07
 - Seed: `owner|admin|responder|viewer@aiops.local` e `outsider@outra.local`. A senha é `SEED_PASSWORD` (padrão do seed, apenas para o laboratório local).
 
 ## Testes (última execução: 2026-12-07)
-- Unitários ai-engine: 28/28.
+- Unitários ai-engine: 33/33 (inclui o grafo de investigação completo com `Send` e o `OpenRouterService` sem rede).
 - API: 13/13.
 - Integração MCP: 8/8, contra o laboratório real.
 - Playwright: 5/5 (Edge).

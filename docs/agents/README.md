@@ -1,6 +1,8 @@
 # Agentes e grafos
 
-Código: `apps/ai-engine/src/agents/` (agentes e prompts), `apps/ai-engine/src/graphs/` (grafos) e `packages/shared-schemas/src/agents.ts` (contratos Zod).
+Código: `apps/ai-engine/src/agents/` (agentes), `apps/ai-engine/src/prompts/v1/` (prompts versionados), `apps/ai-engine/src/graph/` (grafos: `state.ts`, `graph.ts` e `nodes/*Node.ts`) e `packages/shared-schemas/src/agents.ts` (contratos Zod).
+
+Como o motor consome LangChain, LangGraph e OpenRouter: [LLM_E_LANGGRAPH.md](LLM_E_LANGGRAPH.md).
 
 ## Agentes
 
@@ -32,7 +34,7 @@ Cada especialista roda um loop de tool-calling com estes limites:
 - O system prompt manda tratar esse bloco exclusivamente como dado.
 - Evidência com status diferente de `ok` nunca sustenta hipótese.
 
-## Investigation Graph (`graphs/investigation.ts`)
+## Investigation Graph (`graph/investigation/`)
 
 ```
 START → load_context → supervisor_plan ─(Send por tarefa)→ investigator → collect → root_cause → validate
@@ -46,7 +48,7 @@ O nó `load_context` faz o seguinte:
 - Lista as integrações da organização.
 - Consulta a **memória** de incidentes semelhantes já resolvidos e verificados (pgvector, filtrado por organização). A memória entra no prompt como contexto auxiliar marcado "NÃO é evidência desta investigação".
 
-## Validation Subgraph (`graphs/validation.ts`)
+## Validation Subgraph (`graph/validation/`)
 
 O subgrafo é determinístico: é código, não LLM, e roda igual nos dois modos.
 
@@ -59,7 +61,7 @@ O subgrafo é determinístico: é código, não LLM, e roda igual nos dois modos
 
 Os limiares são heurísticos e não foram calibrados com dados de LLM real.
 
-## Recovery Approval Graph (`graphs/approval.ts`)
+## Recovery Approval Graph (`graph/approval/`)
 
 ```
 receive_plan → validate_operations ─(inválido)→ END
