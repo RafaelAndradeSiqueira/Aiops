@@ -7,6 +7,8 @@ import { IsEmail, IsString, Matches, MaxLength, MinLength } from 'class-validato
 import { CurrentUser, NoTenant, Public } from '../common/context.js';
 import { PrismaService } from '../common/prisma.service.js';
 
+const TIMING_SAFE_DUMMY_HASH = '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali';
+
 export class LoginDto {
   @ApiProperty({ example: 'owner@aiops.local' }) @IsEmail() email: string;
   @ApiProperty() @IsString() @MinLength(8) @MaxLength(200) password: string;
@@ -47,8 +49,8 @@ export class AuthController {
   @HttpCode(200)
   async login(@Body() dto: LoginDto) {
     const user = await this.prisma.client.user.findUnique({ where: { email: dto.email.toLowerCase() } });
-    const ok = await bcrypt.compare(dto.password, user?.passwordHash ?? '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali');
-    if (!user || !ok) throw new UnauthorizedException('Credenciais inválidas');
+    const passwordMatches = await bcrypt.compare(dto.password, user?.passwordHash ?? TIMING_SAFE_DUMMY_HASH);
+    if (!user || !passwordMatches) throw new UnauthorizedException('Credenciais inválidas');
     return this.session(user);
   }
 
@@ -61,13 +63,20 @@ export class AuthController {
     if (await this.prisma.client.organization.findUnique({ where: { slug: dto.organizationSlug } })) throw new ConflictException('Slug de organização em uso');
     const passwordHash = await bcrypt.hash(dto.password, 12);
     const user = await this.prisma.client.$transaction(async (tx) => {
-      const u = await tx.user.create({ data: { email, name: dto.name, passwordHash } });
+      const created = await tx.user.create({ data: { email, name: dto.name, passwordHash } });
       const org = await tx.organization.create({ data: { name: dto.organizationName, slug: dto.organizationSlug } });
-      await tx.organizationMember.create({ data: { organizationId: org.id, userId: u.id, role: 'OWNER' } });
+      await tx.organizationMember.create({ data: { organizationId: org.id, userId: created.id, role: 'OWNER' } });
       await tx.auditLog.create({
-        data: { organizationId: org.id, actorType: 'USER', actorId: u.id, action: 'organization.created', resourceType: 'organization', resourceId: org.id },
+        data: {
+          organizationId: org.id,
+          actorType: 'USER',
+          actorId: created.id,
+          action: 'organization.created',
+          resourceType: 'organization',
+          resourceId: org.id,
+        },
       });
-      return u;
+      return created;
     });
     return this.session(user);
   }
@@ -77,7 +86,7 @@ export class AuthController {
   @Get('me')
   async me(@CurrentUser() current: { userId: string }) {
     const user = await this.prisma.client.user.findUniqueOrThrow({ where: { id: current.userId } });
-    const s = await this.session(user);
-    return { user: s.user, organizations: s.organizations };
+    const session = await this.session(user);
+    return { user: session.user, organizations: session.organizations };
   }
 }

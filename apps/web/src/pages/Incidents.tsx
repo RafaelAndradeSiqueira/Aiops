@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { api, API_URL, canDo, loadSession } from '../api.js';
+import { api, can } from '../api.js';
+import { INCIDENT_STATUSES, SEVERITIES, type Role } from '@aiops/shared-types';
 import { go, Link } from '../router.js';
 import { Badge, Card, Empty, fmtDate, Loading, ModeBadge } from '../ui.js';
 
@@ -43,8 +44,8 @@ function CreateIncident({ onDone }: { onDone: () => void }) {
       <label>
         Severidade
         <select value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value })}>
-          {['SEV1', 'SEV2', 'SEV3', 'SEV4'].map((s) => (
-            <option key={s}>{s}</option>
+          {SEVERITIES.map((severity) => (
+            <option key={severity}>{severity}</option>
           ))}
         </select>
       </label>
@@ -66,7 +67,7 @@ function CreateIncident({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function IncidentsPage({ role }: { role?: string }) {
+export function IncidentsPage({ role }: { role?: Role | undefined }) {
   const [status, setStatus] = useState('');
   const [creating, setCreating] = useState(false);
   const qc = useQueryClient();
@@ -84,11 +85,11 @@ export function IncidentsPage({ role }: { role?: string }) {
           <>
             <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filtrar status">
               <option value="">Todos os status</option>
-              {['OPEN', 'INVESTIGATING', 'AWAITING_APPROVAL', 'RECOVERING', 'RESOLVED', 'CLOSED'].map((s) => (
-                <option key={s}>{s}</option>
+              {INCIDENT_STATUSES.map((status) => (
+                <option key={status}>{status}</option>
               ))}
             </select>
-            {canDo(role, 'write') && (
+            {can(role, 'incidents:write') && (
               <button className="primary" onClick={() => setCreating(!creating)}>
                 {creating ? 'Cancelar' : 'Novo incidente'}
               </button>
@@ -164,7 +165,7 @@ interface IncidentDetail {
   history: Array<{ id: string; eventType: string; message: string; createdAt: string }>;
 }
 
-export function IncidentDetailPage({ id, role }: { id: string; role?: string }) {
+export function IncidentDetailPage({ id, role }: { id: string; role?: Role | undefined }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['incident', id], queryFn: () => api<IncidentDetail>(`/incidents/${id}`), refetchInterval: 5000 });
   const start = useMutation({
@@ -175,12 +176,9 @@ export function IncidentDetailPage({ id, role }: { id: string; role?: string }) 
     mutationFn: () => api(`/incidents/${id}`, { method: 'PATCH', body: { status: 'CLOSED' } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['incident', id] }),
   });
-  const report = async () => {
-    const s = loadSession()!;
-    const res = await fetch(`${API_URL}/reports/incidents/${id}?format=markdown`, {
-      headers: { authorization: `Bearer ${s.accessToken}`, 'x-organization-id': s.orgId },
-    });
-    const blob = new Blob([await res.text()], { type: 'text/markdown' });
+  const downloadReport = async () => {
+    const markdown = await api<string>(`/reports/incidents/${id}?format=markdown`, { raw: true });
+    const blob = new Blob([markdown], { type: 'text/markdown' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `incidente-${id}.md`;
@@ -202,7 +200,7 @@ export function IncidentDetailPage({ id, role }: { id: string; role?: string }) 
         title="Detalhes"
         actions={
           <>
-            {canDo(role, 'start') && !closed && (
+            {can(role, 'investigations:start') && !closed && (
               <button
                 className="primary"
                 disabled={active || start.isPending}
@@ -212,8 +210,8 @@ export function IncidentDetailPage({ id, role }: { id: string; role?: string }) 
                 Iniciar investigação
               </button>
             )}
-            {canDo(role, 'write') && !closed && !active && <button onClick={() => close.mutate()}>Fechar</button>}
-            <button onClick={report}>Relatório (.md)</button>
+            {can(role, 'incidents:write') && !closed && !active && <button onClick={() => close.mutate()}>Fechar</button>}
+            <button onClick={downloadReport}>Relatório (.md)</button>
           </>
         }
       >

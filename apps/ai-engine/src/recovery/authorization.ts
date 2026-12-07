@@ -1,15 +1,5 @@
-import { canonicalJson, computePlanHash, recoveryOperationSchema, type ApprovalBinding } from '@aiops/shared-schemas';
+import { canonicalJson, computePlanHash, operationParamsOf, recoveryOperationSchema, type PlanStep } from '@aiops/shared-schemas';
 import { hasPermission, type Role } from '@aiops/shared-types';
-
-export interface PlanStep {
-  operation: string;
-  params: Record<string, unknown>;
-  rationale?: string;
-}
-
-export { computePlanHash };
-
-export const operationParamsOf = (steps: PlanStep[]) => steps.map((s) => ({ operation: s.operation, params: s.params }));
 
 export interface ExecutionSnapshot {
   now: Date;
@@ -63,7 +53,7 @@ export function checkExecutionAuthorization(s: ExecutionSnapshot): Authorization
     environment: p.environment,
     planId: p.id,
     planVersion: p.version,
-    steps: p.steps as ApprovalBinding['steps'],
+    steps: p.steps,
   });
   if (recomputed !== p.planHash) return { ok: false, reason: 'Hash do plano não confere com o conteúdo persistido (plano alterado)' };
   if (recomputed !== a.planHash) return { ok: false, reason: 'Hash do plano difere do hash aprovado' };

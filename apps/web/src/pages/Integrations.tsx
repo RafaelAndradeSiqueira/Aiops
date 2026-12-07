@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { api, canDo } from '../api.js';
+import { api, can } from '../api.js';
+import type { Role } from '@aiops/shared-types';
 import { Badge, Card, Empty, fmtDate, Loading } from '../ui.js';
 
 interface Integration {
@@ -18,10 +19,10 @@ interface List {
   items: Integration[];
 }
 
-export function IntegrationsPage({ role }: { role?: string }) {
+export function IntegrationsPage({ role }: { role?: Role | undefined }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['integrations'], queryFn: () => api<List>('/integrations') });
-  const admin = canDo(role, 'admin');
+  const admin = can(role, 'integrations:write');
   const test = useMutation({
     mutationFn: (id: string) => api(`/integrations/${id}/test`, { method: 'POST' }),
     onSettled: () => qc.invalidateQueries({ queryKey: ['integrations'] }),

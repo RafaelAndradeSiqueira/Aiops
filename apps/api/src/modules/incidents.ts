@@ -17,19 +17,23 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { type Prisma } from '@aiops/database';
-import { INCIDENT_STATUSES, QUEUES, SEVERITIES, type InvestigationEvent } from '@aiops/shared-types';
+import { INCIDENT_STATUSES, QUEUES, SEVERITIES, type IncidentStatus, type InvestigationEvent, type Severity } from '@aiops/shared-types';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Observable } from 'rxjs';
 import { AllowQueryToken, Ctx, RequirePermission, type RequestContext } from '../common/context.js';
-import { AuditService, EventsService, paginate, QueueService } from '../common/infra.js';
+import { AuditService } from '../common/audit.service.js';
+import { EventsService } from '../common/events.service.js';
+import { paginate } from '../common/pagination.js';
+import { QueueService } from '../common/queue.service.js';
+import { env } from '../common/config.js';
 import { PrismaService } from '../common/prisma.service.js';
 
 const ACTIVE_INVESTIGATION = ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL', 'EXECUTING'] as const;
 
 export class ListIncidentsQuery {
-  @ApiPropertyOptional({ enum: INCIDENT_STATUSES }) @IsOptional() @IsIn(INCIDENT_STATUSES as unknown as string[]) status?: string;
-  @ApiPropertyOptional({ enum: SEVERITIES }) @IsOptional() @IsIn(SEVERITIES as unknown as string[]) severity?: string;
+  @ApiPropertyOptional({ enum: INCIDENT_STATUSES }) @IsOptional() @IsIn(INCIDENT_STATUSES) status?: IncidentStatus;
+  @ApiPropertyOptional({ enum: SEVERITIES }) @IsOptional() @IsIn(SEVERITIES) severity?: Severity;
   @ApiPropertyOptional() @IsOptional() @IsUUID() serviceId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) q?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
@@ -40,11 +44,11 @@ export class CreateIncidentDto {
   @ApiProperty() @IsUUID() serviceId: string;
   @ApiProperty() @IsString() @MinLength(5) @MaxLength(200) title: string;
   @ApiProperty() @IsString() @MinLength(5) @MaxLength(5000) description: string;
-  @ApiProperty({ enum: SEVERITIES }) @IsIn(SEVERITIES as unknown as string[]) severity: 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
+  @ApiProperty({ enum: SEVERITIES }) @IsIn(SEVERITIES) severity: Severity;
 }
 
 export class UpdateIncidentDto {
-  @ApiPropertyOptional({ enum: SEVERITIES }) @IsOptional() @IsIn(SEVERITIES as unknown as string[]) severity?: 'SEV1' | 'SEV2' | 'SEV3' | 'SEV4';
+  @ApiPropertyOptional({ enum: SEVERITIES }) @IsOptional() @IsIn(SEVERITIES) severity?: Severity;
   @ApiPropertyOptional({ enum: ['CLOSED', 'RESOLVED', 'OPEN'] }) @IsOptional() @IsIn(['CLOSED', 'RESOLVED', 'OPEN']) status?: 'CLOSED' | 'RESOLVED' | 'OPEN';
 }
 
@@ -66,20 +70,20 @@ export class IncidentsController {
   ) {}
 
   private async find(ctx: RequestContext, id: string) {
-    const i = await this.prisma.client.incident.findFirst({ where: { id, organizationId: ctx.organizationId } });
-    if (!i) throw new NotFoundException('Incidente não encontrado');
-    return i;
+    const incident = await this.prisma.client.incident.findFirst({ where: { id, organizationId: ctx.organizationId } });
+    if (!incident) throw new NotFoundException('Incidente não encontrado');
+    return incident;
   }
 
   @Get()
-  async list(@Ctx() ctx: RequestContext, @Query() q: ListIncidentsQuery) {
-    const { skip, take, page, pageSize } = paginate(q);
+  async list(@Ctx() ctx: RequestContext, @Query() query: ListIncidentsQuery) {
+    const { skip, take, page, pageSize } = paginate(query);
     const where: Prisma.IncidentWhereInput = {
       organizationId: ctx.organizationId,
-      ...(q.status ? { status: q.status as Prisma.IncidentWhereInput['status'] } : {}),
-      ...(q.severity ? { severity: q.severity as Prisma.IncidentWhereInput['severity'] } : {}),
-      ...(q.serviceId ? { serviceId: q.serviceId } : {}),
-      ...(q.q ? { title: { contains: q.q, mode: 'insensitive' } } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.severity ? { severity: query.severity } : {}),
+      ...(query.serviceId ? { serviceId: query.serviceId } : {}),
+      ...(query.q ? { title: { contains: query.q, mode: 'insensitive' } } : {}),
     };
     const [items, total] = await Promise.all([
       this.prisma.client.incident.findMany({
@@ -103,7 +107,7 @@ export class IncidentsController {
     const service = await this.prisma.client.service.findFirst({ where: { id: dto.serviceId, organizationId: ctx.organizationId } });
     if (!service) throw new NotFoundException('Serviço não encontrado');
     const incident = await this.prisma.client.$transaction(async (tx) => {
-      const i = await tx.incident.create({
+      const created = await tx.incident.create({
         data: {
           organizationId: ctx.organizationId,
           serviceId: service.id,
@@ -117,13 +121,13 @@ export class IncidentsController {
       await tx.incidentHistory.create({
         data: {
           organizationId: ctx.organizationId,
-          incidentId: i.id,
+          incidentId: created.id,
           eventType: 'incident.created',
           message: `Incidente aberto (${dto.severity})`,
           actorUserId: ctx.userId,
         },
       });
-      return i;
+      return created;
     });
     await this.audit.log(ctx, 'incident.created', 'incident', incident.id, { severity: dto.severity, serviceId: service.id });
     return incident;
@@ -131,7 +135,7 @@ export class IncidentsController {
 
   @Get(':id')
   async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    const i = await this.prisma.client.incident.findFirst({
+    const incident = await this.prisma.client.incident.findFirst({
       where: { id, organizationId: ctx.organizationId },
       include: {
         service: { include: { project: { select: { id: true, name: true } } } },
@@ -154,8 +158,8 @@ export class IncidentsController {
         history: { orderBy: { createdAt: 'asc' } },
       },
     });
-    if (!i) throw new NotFoundException('Incidente não encontrado');
-    return i;
+    if (!incident) throw new NotFoundException('Incidente não encontrado');
+    return incident;
   }
 
   @Patch(':id')
@@ -165,7 +169,7 @@ export class IncidentsController {
     if (dto.status && ['RECOVERING', 'AWAITING_APPROVAL'].includes(current.status))
       throw new ConflictException('Incidente com recuperação em andamento não pode mudar de status manualmente');
     const updated = await this.prisma.client.$transaction(async (tx) => {
-      const u = await tx.incident.update({ where: { id }, data: { ...dto, ...(dto.status === 'RESOLVED' ? { resolvedAt: new Date() } : {}) } });
+      const incident = await tx.incident.update({ where: { id }, data: { ...dto, ...(dto.status === 'RESOLVED' ? { resolvedAt: new Date() } : {}) } });
       await tx.incidentHistory.create({
         data: {
           organizationId: ctx.organizationId,
@@ -177,7 +181,7 @@ export class IncidentsController {
           actorUserId: ctx.userId,
         },
       });
-      return u;
+      return incident;
     });
     await this.audit.log(ctx, 'incident.updated', 'incident', id, { ...dto });
     return updated;
@@ -195,8 +199,8 @@ export class IncidentsController {
     if (active) throw new ConflictException({ message: 'Já existe uma investigação ativa para este incidente', investigationId: active.id });
 
     const investigationId = randomUUID();
-    const llmMode = process.env.LLM_MODE ?? 'openrouter';
-    const inv = await this.prisma.client.$transaction(async (tx) => {
+    const llmMode = env.LLM_MODE;
+    const investigation = await this.prisma.client.$transaction(async (tx) => {
       const created = await tx.investigation.create({
         data: {
           id: investigationId,
@@ -205,7 +209,7 @@ export class IncidentsController {
           threadId: `investigation:${investigationId}`,
           idempotencyKey,
           llmMode,
-          model: llmMode === 'openrouter' ? (process.env.OPENROUTER_MODEL ?? null) : null,
+          model: llmMode === 'openrouter' ? (env.OPENROUTER_MODEL ?? null) : null,
           startedById: ctx.userId,
         },
       });
@@ -224,7 +228,7 @@ export class IncidentsController {
     });
     await this.queues.add(QUEUES.investigation, 'investigate', { investigationId }, investigationId);
     await this.audit.log(ctx, 'investigation.started', 'investigation', investigationId, { incidentId: id, llmMode });
-    return inv;
+    return investigation;
   }
 }
 
@@ -238,8 +242,8 @@ export class InvestigationsController {
   ) {}
 
   private async assertOwned(ctx: RequestContext, id: string) {
-    const inv = await this.prisma.client.investigation.findFirst({ where: { id, organizationId: ctx.organizationId }, select: { id: true } });
-    if (!inv) throw new NotFoundException('Investigação não encontrada');
+    const investigation = await this.prisma.client.investigation.findFirst({ where: { id, organizationId: ctx.organizationId }, select: { id: true } });
+    if (!investigation) throw new NotFoundException('Investigação não encontrada');
   }
 
   @Get()
@@ -254,7 +258,7 @@ export class InvestigationsController {
 
   @Get(':id')
   async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    const inv = await this.prisma.client.investigation.findFirst({
+    const investigation = await this.prisma.client.investigation.findFirst({
       where: { id, organizationId: ctx.organizationId },
       include: {
         incident: { include: { service: { select: { id: true, name: true, environment: true } } } },
@@ -264,8 +268,8 @@ export class InvestigationsController {
         _count: { select: { evidences: true } },
       },
     });
-    if (!inv) throw new NotFoundException('Investigação não encontrada');
-    return inv;
+    if (!investigation) throw new NotFoundException('Investigação não encontrada');
+    return investigation;
   }
 
   @Get(':id/evidences')
@@ -286,9 +290,9 @@ export class InvestigationsController {
       let unsubscribe: (() => Promise<void>) | null = null;
       const heartbeat = setInterval(() => subscriber.next({ type: 'heartbeat', data: { at: new Date().toISOString() } }), 15_000);
       this.events
-        .subscribe(id, (e: InvestigationEvent) => subscriber.next({ type: 'investigation', data: e }))
-        .then((u) => {
-          unsubscribe = u;
+        .subscribe(id, (event: InvestigationEvent) => subscriber.next({ type: 'investigation', data: event }))
+        .then((stop) => {
+          unsubscribe = stop;
           subscriber.next({ type: 'ready', data: { investigationId: id } });
         })
         .catch((err: unknown) => subscriber.error(err));

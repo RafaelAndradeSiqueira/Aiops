@@ -25,33 +25,14 @@ export const SEVERITIES = ['SEV1', 'SEV2', 'SEV3', 'SEV4'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
 export const ENVIRONMENTS = ['production', 'staging', 'development', 'lab'] as const;
-export type EnvironmentName = (typeof ENVIRONMENTS)[number];
 
 export const INCIDENT_STATUSES = ['OPEN', 'INVESTIGATING', 'AWAITING_APPROVAL', 'RECOVERING', 'RESOLVED', 'CLOSED'] as const;
 export type IncidentStatus = (typeof INCIDENT_STATUSES)[number];
 
-export const INVESTIGATION_STATUSES = ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL', 'EXECUTING', 'COMPLETED', 'FAILED', 'CANCELLED'] as const;
-export type InvestigationStatus = (typeof INVESTIGATION_STATUSES)[number];
-
 export const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'INVALIDATED', 'EXECUTED'] as const;
-export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
 export const INTEGRATION_PROVIDERS = ['PROMETHEUS', 'LOKI', 'GITHUB', 'SENTRY', 'POSTGRES', 'LAB_DEPLOYMENTS', 'LAB_RECOVERY'] as const;
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
-
-export const AGENT_NAMES = [
-  'supervisor',
-  'log_analyst',
-  'metrics_analyst',
-  'deployment_analyst',
-  'database_analyst',
-  'root_cause_analyst',
-  'recovery_planner',
-] as const;
-export type AgentName = (typeof AGENT_NAMES)[number];
-
-export const INVESTIGATOR_AGENTS = ['log_analyst', 'metrics_analyst', 'deployment_analyst', 'database_analyst'] as const;
-export type InvestigatorAgent = (typeof INVESTIGATOR_AGENTS)[number];
 
 export type InvestigationEventType =
   | 'investigation.started'
@@ -90,14 +71,6 @@ export const QUEUES = {
   recovery: 'recovery-execution',
   verification: 'post-recovery-verification',
   embeddings: 'embeddings',
-  reports: 'reports',
   deadLetter: 'dead-letter',
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
-
-export interface Paginated<T> {
-  items: T[];
-  total: number;
-  page: number;
-  pageSize: number;
-}

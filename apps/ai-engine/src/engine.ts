@@ -1,6 +1,6 @@
 import { Command, type BaseCheckpointSaver } from '@langchain/langgraph';
 import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
-import { decryptJson, type PrismaClient } from '@aiops/database';
+import type { PrismaClient } from '@aiops/database';
 import type { LlmEnv } from '@aiops/config';
 import { healthAllowedHosts, isAllowedHealthUrl } from '@aiops/shared-schemas';
 import type { IncidentContext } from './prompts/v1/shared.js';
@@ -11,9 +11,10 @@ import type { PlanRef } from './graph/investigation/state.js';
 import { createLlmClient } from './llm/factory.js';
 import { Budget, withBudget, type LlmClient } from './llm/types.js';
 import { McpHub } from './mcp/hub.js';
-import { buildReadServers, buildRecoveryServer, integrationIdsByServer, type ResolvedIntegration } from './mcp/launch-config.js';
+import { buildReadServers, buildRecoveryServer, integrationIdsByServer } from './mcp/launch-config.js';
 import type { EmbeddingProvider } from './memory/embeddings.js';
 import { recallSimilarIncidents } from './memory/incident-memory.js';
+import { loadIntegrations } from './persistence/integrations.js';
 import { PrismaEngineRepository, type EventPublisher } from './persistence/prisma-repository.js';
 import { createPrismaRecoveryDeps } from './recovery/prisma-recovery.js';
 
@@ -28,6 +29,7 @@ export interface EngineOptions {
   approvalTtlMinutes?: number;
   verification?: { attempts: number; intervalMs: number };
   pricePerMTok?: { input: number; output: number };
+  healthAllowedHosts?: string[];
   onRecovered?: (info: { organizationId: string; incidentId: string; investigationId: string; planId: string }) => Promise<void>;
 }
 
@@ -40,14 +42,8 @@ export async function createPostgresCheckpointer(connectionString: string): Prom
 export class InvestigationEngine {
   constructor(private readonly o: EngineOptions) {}
 
-  private async integrations(organizationId: string): Promise<ResolvedIntegration[]> {
-    const rows = await this.o.prisma.integration.findMany({ where: { organizationId } });
-    return rows.map((r) => ({
-      id: r.id,
-      provider: r.provider,
-      config: (r.config ?? {}) as Record<string, unknown>,
-      secrets: decryptJson(r.secretsEncrypted, this.o.encryptionKey),
-    }));
+  private integrations(organizationId: string) {
+    return loadIntegrations(this.o.prisma, organizationId, this.o.encryptionKey);
   }
 
   private async serviceLabels(organizationId: string): Promise<string[]> {
@@ -73,7 +69,7 @@ export class InvestigationEngine {
       verification: this.o.verification ?? { attempts: 8, intervalMs: 15_000 },
       onRecovered: this.o.onRecovered,
       healthCheck: async (url) => {
-        if (!isAllowedHealthUrl(url, healthAllowedHosts(process.env.HEALTHCHECK_ALLOWED_HOSTS))) return false;
+        if (!isAllowedHealthUrl(url, this.o.healthAllowedHosts ?? healthAllowedHosts(undefined))) return false;
         try {
           const res = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'manual' });
           const body = (await res.json().catch(() => ({}))) as { status?: string };

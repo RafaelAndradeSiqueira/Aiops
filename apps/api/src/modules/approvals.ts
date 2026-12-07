@@ -1,17 +1,16 @@
 import { Body, ConflictException, Controller, Get, HttpCode, Inject, NotFoundException, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { canonicalJson, computePlanHash, type ApprovalBinding } from '@aiops/shared-schemas';
+import { canonicalJson, computePlanHash, operationParamsOf, type PlanStep } from '@aiops/shared-schemas';
 import { APPROVAL_STATUSES, QUEUES } from '@aiops/shared-types';
 import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { Ctx, RequirePermission, type RequestContext } from '../common/context.js';
-import { AuditService, QueueService } from '../common/infra.js';
+import { AuditService } from '../common/audit.service.js';
+import { QueueService } from '../common/queue.service.js';
 import { PrismaService } from '../common/prisma.service.js';
 
 export class DecisionDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(2000) comment?: string;
 }
-
-type PlanStep = { operation: string; params: Record<string, unknown> };
 
 @ApiTags('approvals')
 @ApiBearerAuth()
@@ -23,7 +22,7 @@ export class ApprovalsController {
     @Inject(QueueService) private readonly queues: QueueService,
   ) {}
 
-  private include = {
+  private readonly approvalInclude = {
     recoveryPlan: {
       select: {
         id: true,
@@ -46,20 +45,20 @@ export class ApprovalsController {
 
   @Get()
   list(@Ctx() ctx: RequestContext, @Query('status') status?: string) {
-    const st = status && (APPROVAL_STATUSES as readonly string[]).includes(status) ? (status as (typeof APPROVAL_STATUSES)[number]) : undefined;
+    const statusFilter = APPROVAL_STATUSES.find((known) => known === status);
     return this.prisma.client.approval.findMany({
-      where: { organizationId: ctx.organizationId, ...(st ? { status: st } : {}) },
+      where: { organizationId: ctx.organizationId, ...(statusFilter ? { status: statusFilter } : {}) },
       orderBy: { requestedAt: 'desc' },
       take: 100,
-      include: this.include,
+      include: this.approvalInclude,
     });
   }
 
   @Get(':id')
   async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    const a = await this.prisma.client.approval.findFirst({ where: { id, organizationId: ctx.organizationId }, include: this.include });
-    if (!a) throw new NotFoundException('Aprovação não encontrada');
-    return a;
+    const approval = await this.prisma.client.approval.findFirst({ where: { id, organizationId: ctx.organizationId }, include: this.approvalInclude });
+    if (!approval) throw new NotFoundException('Aprovação não encontrada');
+    return approval;
   }
 
   @Post(':id/approve')
@@ -77,18 +76,18 @@ export class ApprovalsController {
   }
 
   private async decide(ctx: RequestContext, id: string, decision: 'APPROVED' | 'REJECTED', comment?: string) {
-    const a = await this.prisma.client.approval.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { recoveryPlan: true } });
-    if (!a) throw new NotFoundException('Aprovação não encontrada');
-    if (a.status !== 'PENDING') throw new ConflictException(`Aprovação não está pendente (status: ${a.status})`);
+    const approval = await this.prisma.client.approval.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { recoveryPlan: true } });
+    if (!approval) throw new NotFoundException('Aprovação não encontrada');
+    if (approval.status !== 'PENDING') throw new ConflictException(`Aprovação não está pendente (status: ${approval.status})`);
 
-    if (a.expiresAt.getTime() <= Date.now()) {
+    if (approval.expiresAt.getTime() <= Date.now()) {
       await this.prisma.client.approval.update({ where: { id }, data: { status: 'EXPIRED' } });
       await this.audit.log(ctx, 'approval.expired', 'approval', id);
       throw new ConflictException('Aprovação expirada: gere um novo plano');
     }
 
     if (decision === 'APPROVED') {
-      const plan = a.recoveryPlan;
+      const plan = approval.recoveryPlan;
       const latest = await this.prisma.client.recoveryPlan.aggregate({ where: { investigationId: plan.investigationId }, _max: { version: true } });
       const steps = plan.steps as unknown as PlanStep[];
       const recomputed = computePlanHash({
@@ -97,16 +96,16 @@ export class ApprovalsController {
         environment: plan.environment,
         planId: plan.id,
         planVersion: plan.version,
-        steps: steps as ApprovalBinding['steps'],
+        steps,
       });
       const problems = [
         plan.organizationId !== ctx.organizationId && 'organização divergente',
         (latest._max.version ?? plan.version) !== plan.version && 'existe versão mais nova do plano',
         recomputed !== plan.planHash && 'hash do plano não confere com o conteúdo',
-        a.planHash !== plan.planHash && 'hash aprovado difere do hash do plano',
-        a.planVersion !== plan.version && 'versão divergente',
-        (a.serviceId !== plan.serviceId || a.environment !== plan.environment) && 'escopo (serviço/ambiente) divergente',
-        canonicalJson(a.operationParams) !== canonicalJson(steps.map((s) => ({ operation: s.operation, params: s.params }))) && 'parâmetros divergentes',
+        approval.planHash !== plan.planHash && 'hash aprovado difere do hash do plano',
+        approval.planVersion !== plan.version && 'versão divergente',
+        (approval.serviceId !== plan.serviceId || approval.environment !== plan.environment) && 'escopo (serviço/ambiente) divergente',
+        canonicalJson(approval.operationParams) !== canonicalJson(operationParamsOf(steps)) && 'parâmetros divergentes',
         plan.status !== 'PENDING_APPROVAL' && `plano em status ${plan.status}`,
       ].filter(Boolean) as string[];
       if (problems.length) {
@@ -123,27 +122,35 @@ export class ApprovalsController {
         data: { status: decision, decidedById: ctx.userId, decidedAt: new Date(), decisionComment: comment ?? null },
       });
       if (!count) throw new ConflictException('Aprovação já decidida');
-      if (decision === 'APPROVED') await tx.recoveryPlan.update({ where: { id: a.recoveryPlanId }, data: { status: 'APPROVED' } });
-      const inv = await tx.investigation.findUniqueOrThrow({ where: { id: a.recoveryPlan.investigationId }, select: { incidentId: true } });
+      if (decision === 'APPROVED') await tx.recoveryPlan.update({ where: { id: approval.recoveryPlanId }, data: { status: 'APPROVED' } });
+      const investigation = await tx.investigation.findUniqueOrThrow({
+        where: { id: approval.recoveryPlan.investigationId },
+        select: { incidentId: true },
+      });
       await tx.incidentHistory.create({
         data: {
           organizationId: ctx.organizationId,
-          incidentId: inv.incidentId,
+          incidentId: investigation.incidentId,
           eventType: `approval.${decision.toLowerCase()}`,
-          message: `Plano v${a.planVersion} ${decision === 'APPROVED' ? 'aprovado' : 'rejeitado'} por ${ctx.email}`,
-          data: { approvalId: id, planHash: a.planHash },
+          message: `Plano v${approval.planVersion} ${decision === 'APPROVED' ? 'aprovado' : 'rejeitado'} por ${ctx.email}`,
+          data: { approvalId: id, planHash: approval.planHash },
           actorUserId: ctx.userId,
         },
       });
       return tx.approval.findUniqueOrThrow({ where: { id } });
     });
     await this.audit.log(ctx, `approval.${decision.toLowerCase()}`, 'approval', id, {
-      planId: a.recoveryPlanId,
-      planHash: a.planHash,
-      planVersion: a.planVersion,
+      planId: approval.recoveryPlanId,
+      planHash: approval.planHash,
+      planVersion: approval.planVersion,
       comment: comment ?? null,
     });
-    await this.queues.add(QUEUES.recovery, 'decision', { planId: a.recoveryPlanId, approvalId: id, decision, decidedById: ctx.userId }, `decision-${id}`);
+    await this.queues.add(
+      QUEUES.recovery,
+      'decision',
+      { planId: approval.recoveryPlanId, approvalId: id, decision, decidedById: ctx.userId },
+      `decision-${id}`,
+    );
     return updated;
   }
 }

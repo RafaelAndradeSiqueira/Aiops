@@ -1,9 +1,11 @@
+import { hasPermission, type Permission, type Role } from '@aiops/shared-types';
+
 export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 
 export interface Session {
   accessToken: string;
   user: { id: string; email: string; name: string };
-  organizations: Array<{ id: string; name: string; slug: string; role: 'OWNER' | 'ADMIN' | 'RESPONDER' | 'VIEWER' }>;
+  organizations: Array<{ id: string; name: string; slug: string; role: Role }>;
   orgId: string;
 }
 
@@ -53,5 +55,4 @@ export function eventsUrl(investigationId: string) {
   return `${API_URL}/investigations/${investigationId}/events?access_token=${encodeURIComponent(s.accessToken)}&org=${encodeURIComponent(s.orgId)}`;
 }
 
-export const canDo = (role: string | undefined, perm: 'write' | 'decide' | 'admin' | 'start') =>
-  perm === 'start' || perm === 'write' ? ['OWNER', 'ADMIN', 'RESPONDER'].includes(role ?? '') : ['OWNER', 'ADMIN'].includes(role ?? '');
+export const can = (role: Role | undefined, permission: Permission) => role !== undefined && hasPermission(role, permission);

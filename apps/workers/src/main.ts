@@ -1,18 +1,23 @@
+import { createEmbeddingProvider, createPostgresCheckpointer, indexResolvedIncident, InvestigationEngine } from '@aiops/ai-engine';
 import {
-  buildReadServers,
-  createEmbeddingProvider,
-  createPostgresCheckpointer,
-  indexResolvedIncident,
-  InvestigationEngine,
-  McpHub,
-  type ResolvedIntegration,
-} from '@aiops/ai-engine';
-import { baseEnvSchema, configureLangSmith, databaseEnvSchema, llmEnvSchema, loadEnvFile, parseEnv, redisEnvSchema, securityEnvSchema, z } from '@aiops/config';
-import { createPrismaClient, decryptJson, type Prisma } from '@aiops/database';
+  baseEnvSchema,
+  configureLangSmith,
+  databaseEnvSchema,
+  llmEnvSchema,
+  loadEnvFile,
+  parseEnv,
+  redisConnectionOptions,
+  redisEnvSchema,
+  securityEnvSchema,
+  z,
+} from '@aiops/config';
+import { createPrismaClient } from '@aiops/database';
 import { createLogger } from '@aiops/logger';
+import { healthAllowedHosts } from '@aiops/shared-schemas';
 import { investigationChannel, QUEUES, type InvestigationEvent } from '@aiops/shared-types';
 import { type Job, Queue, UnrecoverableError, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
+import { checkPostRecoveryStability, type StabilityCheckJob } from './stability-check.js';
 
 loadEnvFile();
 const env = parseEnv(
@@ -28,20 +33,21 @@ const env = parseEnv(
       STABILITY_CHECK_DELAY_MS: z.coerce.number().int().min(10_000).default(300_000),
       LLM_PRICE_PER_MTOK_INPUT: z.coerce.number().min(0).optional(),
       LLM_PRICE_PER_MTOK_OUTPUT: z.coerce.number().min(0).optional(),
+      HEALTHCHECK_ALLOWED_HOSTS: z.string().optional(),
     }),
 );
 const llmEnv = parseEnv(llmEnvSchema);
 const tracing = configureLangSmith(llmEnv);
 const logger = createLogger({ name: 'aiops-workers' });
 
-const url = new URL(env.REDIS_URL);
-const connection = { host: url.hostname, port: Number(url.port || 6379), password: url.password || undefined, maxRetriesPerRequest: null };
+const connection = redisConnectionOptions(env.REDIS_URL);
 const publisherRedis = new Redis(connection);
 const prisma = createPrismaClient({ max: 10 });
 const checkpointer = await createPostgresCheckpointer(env.DATABASE_URL);
 const embeddings = createEmbeddingProvider(llmEnv);
 
 const queues = {
+  recovery: new Queue(QUEUES.recovery, { connection }),
   verification: new Queue(QUEUES.verification, { connection }),
   embeddings: new Queue(QUEUES.embeddings, { connection }),
   deadLetter: new Queue(QUEUES.deadLetter, { connection }),
@@ -60,6 +66,7 @@ const engine = new InvestigationEngine({
   embeddings,
   approvalTtlMinutes: env.APPROVAL_TTL_MINUTES,
   verification: { attempts: env.VERIFICATION_ATTEMPTS, intervalMs: env.VERIFICATION_INTERVAL_MS },
+  healthAllowedHosts: healthAllowedHosts(env.HEALTHCHECK_ALLOWED_HOSTS),
   ...(env.LLM_PRICE_PER_MTOK_INPUT !== undefined && env.LLM_PRICE_PER_MTOK_OUTPUT !== undefined
     ? { pricePerMTok: { input: env.LLM_PRICE_PER_MTOK_INPUT, output: env.LLM_PRICE_PER_MTOK_OUTPUT } }
     : {}),
@@ -82,9 +89,9 @@ const isFinalAttempt = (job: Job) => job.attemptsMade + 1 >= (job.opts.attempts 
 
 const workers: Worker[] = [];
 function worker<T>(name: string, concurrency: number, handler: (job: Job<T>) => Promise<unknown>) {
-  const w = new Worker<T>(name, handler, { connection, concurrency, lockDuration: 120_000 });
-  w.on('completed', (job) => logger.info({ queue: name, jobId: job.id }, 'job concluído'));
-  w.on('failed', async (job, err) => {
+  const instance = new Worker<T>(name, handler, { connection, concurrency, lockDuration: 120_000 });
+  instance.on('completed', (job) => logger.info({ queue: name, jobId: job.id }, 'job concluído'));
+  instance.on('failed', async (job, err) => {
     logger.warn({ queue: name, jobId: job?.id, attempt: job?.attemptsMade, error: err.message }, 'job falhou');
     if (job && (err instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1))) {
       await queues.deadLetter.add(
@@ -94,8 +101,8 @@ function worker<T>(name: string, concurrency: number, handler: (job: Job<T>) => 
       );
     }
   });
-  w.on('error', (err) => logger.error({ queue: name, error: err.message }, 'erro no worker'));
-  workers.push(w);
+  instance.on('error', (err) => logger.error({ queue: name, error: err.message }, 'erro no worker'));
+  workers.push(instance);
 }
 
 worker<{ investigationId: string }>(QUEUES.investigation, env.WORKER_INVESTIGATION_CONCURRENCY, async (job) => {
@@ -111,67 +118,10 @@ worker<{ planId: string; approvalId: string; decision: 'APPROVED' | 'REJECTED'; 
   }
 });
 
-worker<{ organizationId: string; incidentId: string; investigationId: string; planId: string }>(QUEUES.verification, 2, async (job) => {
-  const { organizationId, incidentId, investigationId } = job.data;
-  const incident = await prisma.incident.findFirstOrThrow({ where: { id: incidentId, organizationId }, include: { service: true } });
-  const rows = await prisma.integration.findMany({ where: { organizationId } });
-  const integrations: ResolvedIntegration[] = rows.map((r) => ({
-    id: r.id,
-    provider: r.provider,
-    config: (r.config ?? {}) as Record<string, unknown>,
-    secrets: decryptJson(r.secretsEncrypted, env.ENCRYPTION_KEY),
-  }));
-  const job_ = ((incident.service.telemetry ?? {}) as { prometheusJob?: string }).prometheusJob ?? incident.service.name;
-  const servers = buildReadServers(integrations, [job_]).filter((s) => s.name === 'observability');
-  if (!servers.length) return { skipped: 'sem integração Prometheus' };
-  const hub = await McpHub.launch(servers);
-  try {
-    const { envelope } = await hub.call('observability__get_service_metrics', { service: job_, windowMinutes: 5 });
-    const metrics = (envelope.data as { metrics?: Record<string, { avg: number | null; max: number | null }> } | undefined)?.metrics ?? {};
-    const p95 = metrics.p95_latency_seconds?.avg ?? null;
-    const conflictAware = await hub.call('observability__query_metrics', {
-      promql: `sum(rate(http_requests_total{job="${job_}",status=~"5..|409"}[5m])) / clamp_min(sum(rate(http_requests_total{job="${job_}"}[5m])), 0.001)`,
-    });
-    const errorRate =
-      (conflictAware.envelope.data as { result?: Array<{ value: number }> } | null)?.result?.[0]?.value ?? metrics.error_rate_ratio?.avg ?? null;
-    const stable = envelope.status === 'ok' && errorRate !== null && Number.isFinite(errorRate) && errorRate < 0.05 && (p95 === null || p95 < 1.5);
-    const data = { status: envelope.status, errorRate, p95Seconds: p95, stable } as Prisma.InputJsonValue;
-    await prisma.incidentHistory.create({
-      data: {
-        organizationId,
-        incidentId,
-        eventType: 'verification.stability',
-        message: stable ? 'Verificação de estabilidade pós-recuperação: estável' : 'Verificação de estabilidade pós-recuperação: NÃO estável — revisar',
-        data,
-      },
-    });
-    await prisma.auditLog.create({
-      data: {
-        organizationId,
-        actorType: 'SYSTEM',
-        actorId: 'verification-worker',
-        action: 'recovery.stability_check',
-        resourceType: 'incident',
-        resourceId: incidentId,
-        data,
-      },
-    });
-    await publish({
-      type: 'verification.stability',
-      investigationId,
-      organizationId,
-      at: new Date().toISOString(),
-      data: { errorRate, p95Seconds: p95, stable },
-    });
-    return { stable, errorRate, p95 };
-  } finally {
-    await hub.close();
-  }
-});
+worker<StabilityCheckJob>(QUEUES.verification, 2, (job) => checkPostRecoveryStability(job.data, { prisma, encryptionKey: env.ENCRYPTION_KEY, publish }));
 
 worker<{ incidentId: string }>(QUEUES.embeddings, 2, async (job) => indexResolvedIncident(prisma, embeddings, job.data.incidentId));
 
-const recoveryQueue = new Queue(QUEUES.recovery, { connection });
 async function reconcileDecisions() {
   const stuck = await prisma.approval.findMany({
     where: {
@@ -184,16 +134,15 @@ async function reconcileDecisions() {
     select: { id: true, recoveryPlanId: true, status: true, decidedById: true },
     take: 50,
   });
-  for (const a of stuck) {
-    const jobId = `decision-${a.id}`;
-    const existing = await recoveryQueue.getJob(jobId);
-    if (existing) continue;
-    await recoveryQueue.add(
+  for (const approval of stuck) {
+    const jobId = `decision-${approval.id}`;
+    if (await queues.recovery.getJob(jobId)) continue;
+    await queues.recovery.add(
       'decision',
-      { planId: a.recoveryPlanId, approvalId: a.id, decision: a.status, decidedById: a.decidedById },
+      { planId: approval.recoveryPlanId, approvalId: approval.id, decision: approval.status, decidedById: approval.decidedById },
       { jobId, attempts: 3, backoff: { type: 'exponential', delay: 5000 } },
     );
-    logger.warn({ approvalId: a.id }, 'decisão sem job reconciliada (re-enfileirada)');
+    logger.warn({ approvalId: approval.id }, 'decisão sem job reconciliada (re-enfileirada)');
   }
 }
 const reconcileTimer = setInterval(
@@ -210,9 +159,8 @@ logger.info(
 async function shutdown(signal: string) {
   logger.info({ signal }, 'Encerrando workers');
   clearInterval(reconcileTimer);
-  await Promise.allSettled(workers.map((w) => w.close()));
-  await recoveryQueue.close();
-  await Promise.allSettled(Object.values(queues).map((q) => q.close()));
+  await Promise.allSettled(workers.map((instance) => instance.close()));
+  await Promise.allSettled(Object.values(queues).map((queue) => queue.close()));
   publisherRedis.disconnect();
   await prisma.$disconnect();
   process.exit(0);

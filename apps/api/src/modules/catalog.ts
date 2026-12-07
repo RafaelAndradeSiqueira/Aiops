@@ -17,8 +17,9 @@ import { ApiBearerAuth, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestj
 import { healthAllowedHosts, isAllowedHealthUrl } from '@aiops/shared-schemas';
 import { ENVIRONMENTS } from '@aiops/shared-types';
 import { IsIn, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
+import { env } from '../common/config.js';
 import { Ctx, RequirePermission, type RequestContext } from '../common/context.js';
-import { AuditService } from '../common/infra.js';
+import { AuditService } from '../common/audit.service.js';
 import { PrismaService } from '../common/prisma.service.js';
 
 export class CreateProjectDto {
@@ -33,7 +34,7 @@ export class UpdateProjectDto {
 export class CreateServiceDto {
   @ApiProperty() @IsUUID() projectId: string;
   @ApiProperty({ example: 'checkout-api' }) @Matches(/^[a-z0-9][a-z0-9-_.]{1,62}$/) name: string;
-  @ApiProperty({ enum: ENVIRONMENTS }) @IsIn(ENVIRONMENTS as unknown as string[]) environment: string;
+  @ApiProperty({ enum: ENVIRONMENTS }) @IsIn(ENVIRONMENTS) environment: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(1000) description?: string;
   @ApiPropertyOptional({ example: { prometheusJob: 'checkout-api', lokiService: 'checkout-api' } }) @IsOptional() @IsObject() telemetry?: Record<
     string,
@@ -49,20 +50,21 @@ export class UpdateServiceDto {
   @ApiPropertyOptional() @IsOptional() @Matches(/^[\w.-]+\/[\w.-]+$/) repository?: string;
 }
 
-function sanitizeTelemetry(t?: Record<string, string>) {
-  if (!t) return undefined;
-  const allowed = ['prometheusJob', 'lokiService', 'sentryProject'];
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(t)) {
-    if (!allowed.includes(k)) throw new BadRequestException(`Chave de telemetria não suportada: ${k}`);
-    if (typeof v !== 'string' || !/^[\w.-]{1,100}$/.test(v)) throw new BadRequestException(`Valor inválido para ${k}`);
-    out[k] = v;
+const TELEMETRY_KEYS = ['prometheusJob', 'lokiService', 'sentryProject'];
+
+function sanitizeTelemetry(telemetry?: Record<string, string>) {
+  if (!telemetry) return undefined;
+  const sanitized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(telemetry)) {
+    if (!TELEMETRY_KEYS.includes(key)) throw new BadRequestException(`Chave de telemetria não suportada: ${key}`);
+    if (typeof value !== 'string' || !/^[\w.-]{1,100}$/.test(value)) throw new BadRequestException(`Valor inválido para ${key}`);
+    sanitized[key] = value;
   }
-  return out;
+  return sanitized;
 }
 
 function checkHealthUrl(url?: string) {
-  if (url && !isAllowedHealthUrl(url, healthAllowedHosts(process.env.HEALTHCHECK_ALLOWED_HOSTS))) {
+  if (url && !isAllowedHealthUrl(url, healthAllowedHosts(env.HEALTHCHECK_ALLOWED_HOSTS))) {
     throw new BadRequestException('healthUrl deve ser http(s) e apontar para um host permitido (HEALTHCHECK_ALLOWED_HOSTS)');
   }
 }
@@ -88,16 +90,18 @@ export class ProjectsController {
   @Post()
   @RequirePermission('projects:write')
   async create(@Ctx() ctx: RequestContext, @Body() dto: CreateProjectDto) {
-    const p = await this.prisma.client.project.create({ data: { organizationId: ctx.organizationId, name: dto.name, description: dto.description ?? null } });
-    await this.audit.log(ctx, 'project.created', 'project', p.id, { name: p.name });
-    return p;
+    const project = await this.prisma.client.project.create({
+      data: { organizationId: ctx.organizationId, name: dto.name, description: dto.description ?? null },
+    });
+    await this.audit.log(ctx, 'project.created', 'project', project.id, { name: project.name });
+    return project;
   }
 
   @Get(':id')
   async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    const p = await this.prisma.client.project.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { services: true } });
-    if (!p) throw new NotFoundException('Projeto não encontrado');
-    return p;
+    const project = await this.prisma.client.project.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { services: true } });
+    if (!project) throw new NotFoundException('Projeto não encontrado');
+    return project;
   }
 
   @Patch(':id')
@@ -138,10 +142,10 @@ export class ServicesController {
       },
       orderBy: { name: 'asc' },
     });
-    return services.map(({ incidents, ...s }) => ({
-      ...s,
+    return services.map(({ incidents, ...service }) => ({
+      ...service,
       openIncidents: incidents.length,
-      worstOpenSeverity: incidents.map((i) => i.severity).sort()[0] ?? null,
+      worstOpenSeverity: incidents.map((incident) => incident.severity).sort()[0] ?? null,
     }));
   }
 
@@ -151,7 +155,7 @@ export class ServicesController {
     const project = await this.prisma.client.project.findFirst({ where: { id: dto.projectId, organizationId: ctx.organizationId } });
     if (!project) throw new NotFoundException('Projeto não encontrado');
     checkHealthUrl(dto.healthUrl);
-    const s = await this.prisma.client.service.create({
+    const service = await this.prisma.client.service.create({
       data: {
         organizationId: ctx.organizationId,
         projectId: project.id,
@@ -163,15 +167,15 @@ export class ServicesController {
         repository: dto.repository ?? null,
       },
     });
-    await this.audit.log(ctx, 'service.created', 'service', s.id, { name: s.name, environment: s.environment });
-    return s;
+    await this.audit.log(ctx, 'service.created', 'service', service.id, { name: service.name, environment: service.environment });
+    return service;
   }
 
   @Get(':id')
   async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    const s = await this.prisma.client.service.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { project: true } });
-    if (!s) throw new NotFoundException('Serviço não encontrado');
-    return s;
+    const service = await this.prisma.client.service.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { project: true } });
+    if (!service) throw new NotFoundException('Serviço não encontrado');
+    return service;
   }
 
   @Patch(':id')

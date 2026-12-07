@@ -1,7 +1,8 @@
 import type { VerificationCheck } from '@aiops/shared-schemas';
 import type { InvestigationEventType } from '@aiops/shared-types';
 import { z } from 'zod';
-import type { ExecutionSnapshot, PlanStep } from '../../recovery/authorization.js';
+import type { PlanStep } from '@aiops/shared-schemas';
+import type { ExecutionSnapshot } from '../../recovery/authorization.js';
 
 export interface StoredPlan {
   id: string;

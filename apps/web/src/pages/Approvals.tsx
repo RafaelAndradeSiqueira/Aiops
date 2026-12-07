@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, canDo } from '../api.js';
+import { api, can } from '../api.js';
+import type { Role } from '@aiops/shared-types';
 import { Link } from '../router.js';
 import { Badge, Card, Empty, fmtDate, Loading } from '../ui.js';
 
-export function ApprovalActions({ id, role, planHash }: { id: string; role?: string; planHash: string }) {
+export function ApprovalActions({ id, role, planHash }: { id: string; role?: Role | undefined; planHash: string }) {
   const qc = useQueryClient();
   const [comment, setComment] = useState('');
   const [confirm, setConfirm] = useState<'approve' | 'reject' | null>(null);
@@ -15,7 +16,7 @@ export function ApprovalActions({ id, role, planHash }: { id: string; role?: str
       void qc.invalidateQueries();
     },
   });
-  if (!canDo(role, 'decide')) return <span className="muted small"> Somente OWNER/ADMIN podem decidir.</span>;
+  if (!can(role, 'approvals:decide')) return <span className="muted small"> Somente OWNER/ADMIN podem decidir.</span>;
   return (
     <div className="approval-actions">
       {!confirm ? (
@@ -65,7 +66,7 @@ interface Approval {
   };
 }
 
-export function ApprovalsPage({ role }: { role?: string }) {
+export function ApprovalsPage({ role }: { role?: Role | undefined }) {
   const [status, setStatus] = useState('PENDING');
   const q = useQuery({
     queryKey: ['approvals', status],

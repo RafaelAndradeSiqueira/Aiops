@@ -24,3 +24,4 @@ export * from './memory/embeddings.js';
 export * from './memory/incident-memory.js';
 export * from './persistence/ports.js';
 export { PrismaEngineRepository, type EventPublisher } from './persistence/prisma-repository.js';
+export { loadIntegrations } from './persistence/integrations.js';

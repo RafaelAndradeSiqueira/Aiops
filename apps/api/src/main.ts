@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
 import { env } from './common/config.js';
-import { logger } from './common/infra.js';
+import { logger } from './common/logger.js';
 
 const app = await createApp();
 await app.listen(env.API_PORT);

@@ -36,6 +36,11 @@ export const redisEnvSchema = z.object({
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
 });
 
+export function redisConnectionOptions(redisUrl: string) {
+  const url = new URL(redisUrl);
+  return { host: url.hostname, port: Number(url.port || 6379), password: url.password || undefined, maxRetriesPerRequest: null };
+}
+
 export const securityEnvSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET deve ter ao menos 32 caracteres'),
   JWT_EXPIRES_IN: z.string().default('8h'),

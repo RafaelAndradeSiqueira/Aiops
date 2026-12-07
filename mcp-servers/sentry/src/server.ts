@@ -2,7 +2,7 @@ import { defineTool, httpJson, McpServer, NotConfiguredError, z } from '@aiops/m
 
 export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJson: typeof httpJson = httpJson): McpServer {
   const server = new McpServer({ name: 'aiops-sentry', version: '0.1.0' });
-  const cfg = () => {
+  const sentryConfig = () => {
     if (!env.SENTRY_AUTH_TOKEN || !env.SENTRY_ORG || !env.SENTRY_PROJECT) {
       throw new NotConfiguredError('Integração Sentry não configurada (SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT ausentes)');
     }
@@ -25,15 +25,15 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
       limit: z.number().int().min(1).max(25).default(10),
     },
     handler: async ({ query, statsPeriod, limit }) => {
-      const c = cfg();
+      const sentry = sentryConfig();
       const q = new URLSearchParams({ query, statsPeriod, limit: String(limit) });
       const rows = await fetchJson<
         Array<{ id: string; title: string; culprit: string; count: string; firstSeen: string; lastSeen: string; level: string; permalink: string }>
-      >(`${c.base}/api/0/projects/${c.org}/${c.project}/issues/?${q}`, { headers: c.headers });
+      >(`${sentry.base}/api/0/projects/${sentry.org}/${sentry.project}/issues/?${q}`, { headers: sentry.headers });
       return {
         provider: 'sentry',
-        resource: `issues:${c.project}`,
-        sourceReference: `${c.base}/organizations/${c.org}/issues/?project=${c.project}`,
+        resource: `issues:${sentry.project}`,
+        sourceReference: `${sentry.base}/organizations/${sentry.org}/issues/?project=${sentry.project}`,
         data: rows.map((r) => ({
           id: r.id,
           title: r.title,
@@ -54,7 +54,7 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     description: 'Detalhes de uma issue do Sentry, incluindo o último evento com stack trace resumida.',
     input: { issueId },
     handler: async ({ issueId: id }) => {
-      const c = cfg();
+      const sentry = sentryConfig();
       const latest = await fetchJson<{
         eventID: string;
         title: string;
@@ -63,12 +63,12 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
           type: string;
           data: { values?: Array<{ type: string; value: string; stacktrace?: { frames: Array<{ filename: string; function: string; lineNo: number }> } }> };
         }>;
-      }>(`${c.base}/api/0/organizations/${c.org}/issues/${id}/events/latest/`, { headers: c.headers });
+      }>(`${sentry.base}/api/0/organizations/${sentry.org}/issues/${id}/events/latest/`, { headers: sentry.headers });
       const exception = latest.entries.find((e) => e.type === 'exception')?.data.values?.[0];
       return {
         provider: 'sentry',
         resource: `issue:${id}`,
-        sourceReference: `${c.base}/organizations/${c.org}/issues/${id}/`,
+        sourceReference: `${sentry.base}/organizations/${sentry.org}/issues/${id}/`,
         data: {
           eventId: latest.eventID,
           title: latest.title,
@@ -85,15 +85,15 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     description: 'Eventos recentes de uma issue (horário, mensagem, tags) para analisar frequência e padrão temporal.',
     input: { issueId, limit: z.number().int().min(1).max(50).default(20) },
     handler: async ({ issueId: id, limit }) => {
-      const c = cfg();
+      const sentry = sentryConfig();
       const rows = await fetchJson<Array<{ eventID: string; dateCreated: string; message: string; tags: Array<{ key: string; value: string }> }>>(
-        `${c.base}/api/0/organizations/${c.org}/issues/${id}/events/?per_page=${limit}`,
-        { headers: c.headers },
+        `${sentry.base}/api/0/organizations/${sentry.org}/issues/${id}/events/?per_page=${limit}`,
+        { headers: sentry.headers },
       );
       return {
         provider: 'sentry',
         resource: `issue-events:${id}`,
-        sourceReference: `${c.base}/organizations/${c.org}/issues/${id}/events/`,
+        sourceReference: `${sentry.base}/organizations/${sentry.org}/issues/${id}/events/`,
         data: rows.slice(0, limit).map((e) => ({ id: e.eventID, at: e.dateCreated, message: e.message?.slice(0, 300), tags: e.tags?.slice(0, 10) })),
       };
     },

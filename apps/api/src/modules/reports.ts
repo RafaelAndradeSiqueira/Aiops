@@ -1,11 +1,7 @@
-import { Controller, Get, Header, Inject, NotFoundException, Param, ParseUUIDPipe, Query, Res } from '@nestjs/common';
+import { Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe, Query, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
-import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Ctx, RequirePermission, type RequestContext } from '../common/context.js';
-import { paginate } from '../common/infra.js';
+import { Ctx, type RequestContext } from '../common/context.js';
 import { PrismaService } from '../common/prisma.service.js';
 
 type Diagnosis = {
@@ -108,26 +104,26 @@ async function loadIncidentReport(prisma: PrismaService, organizationId: string,
   return { generatedAt: new Date().toISOString(), incident, investigations, evidences };
 }
 
-function toMarkdown(r: Awaited<ReturnType<typeof loadIncidentReport>>): string {
-  const i = r.incident;
-  const out: string[] = [
-    `# Relatório de incidente: ${i.title}`,
+function toMarkdown(report: Awaited<ReturnType<typeof loadIncidentReport>>): string {
+  const { incident } = report;
+  const lines: string[] = [
+    `# Relatório de incidente: ${incident.title}`,
     '',
-    `- Serviço: ${i.service.name} (${i.environment})`,
-    `- Severidade: ${i.severity}`,
-    `- Status: ${i.status}`,
-    `- Detectado: ${new Date(i.detectedAt).toISOString()}`,
-    `- Resolvido: ${i.resolvedAt ? new Date(i.resolvedAt).toISOString() : '—'}`,
-    `- Gerado em: ${r.generatedAt}`,
+    `- Serviço: ${incident.service.name} (${incident.environment})`,
+    `- Severidade: ${incident.severity}`,
+    `- Status: ${incident.status}`,
+    `- Detectado: ${new Date(incident.detectedAt).toISOString()}`,
+    `- Resolvido: ${incident.resolvedAt ? new Date(incident.resolvedAt).toISOString() : '—'}`,
+    `- Gerado em: ${report.generatedAt}`,
     '',
     '## Descrição',
     '',
-    i.description,
+    incident.description,
     '',
   ];
-  for (const inv of r.investigations) {
-    const d = inv.diagnosis as Diagnosis | null;
-    out.push(
+  for (const inv of report.investigations) {
+    const diagnosis = inv.diagnosis as Diagnosis | null;
+    lines.push(
       `## Investigação ${inv.id}`,
       '',
       `- Modo: ${inv.llmMode}${inv.model ? ` (${inv.model})` : ''}${inv.llmMode === 'rule-based' ? ' — modo controlado determinístico, sem LLM' : ''}`,
@@ -135,26 +131,26 @@ function toMarkdown(r: Awaited<ReturnType<typeof loadIncidentReport>>): string {
       `- Iterações: ${inv.iterations} · chamadas LLM: ${inv.llmCalls} · ferramentas: ${inv.toolCalls} · tokens: ${inv.totalTokens}`,
       '',
     );
-    if (d) {
-      out.push(
+    if (diagnosis) {
+      lines.push(
         '### Diagnóstico',
         '',
-        `**${d.title ?? '—'}** (${d.category ?? '—'}, confiança ${d.confidence ?? '—'}, ${d.conclusive ? 'conclusivo' : 'NÃO conclusivo'})`,
+        `**${diagnosis.title ?? '—'}** (${diagnosis.category ?? '—'}, confiança ${diagnosis.confidence ?? '—'}, ${diagnosis.conclusive ? 'conclusivo' : 'NÃO conclusivo'})`,
         '',
-        d.explanation ?? '',
+        diagnosis.explanation ?? '',
         '',
-        `Evidências: ${(d.evidenceIds ?? []).join(', ') || '—'}`,
+        `Evidências: ${(diagnosis.evidenceIds ?? []).join(', ') || '—'}`,
         '',
       );
-      if (d.limitations?.length) out.push('Limitações:', ...d.limitations.map((l) => `- ${l}`), '');
+      if (diagnosis.limitations?.length) lines.push('Limitações:', ...diagnosis.limitations.map((l) => `- ${l}`), '');
     }
     if (inv.hypotheses.length) {
-      out.push('### Hipóteses', '', '| # | Hipótese | Categoria | Score | Status |', '|---|---|---|---|---|');
-      for (const h of inv.hypotheses) out.push(`| ${h.rank} | ${h.title} | ${h.category} | ${h.score.toFixed(2)} | ${h.status} |`);
-      out.push('');
+      lines.push('### Hipóteses', '', '| # | Hipótese | Categoria | Score | Status |', '|---|---|---|---|---|');
+      for (const h of inv.hypotheses) lines.push(`| ${h.rank} | ${h.title} | ${h.category} | ${h.score.toFixed(2)} | ${h.status} |`);
+      lines.push('');
     }
     for (const p of inv.recoveryPlans) {
-      out.push(
+      lines.push(
         `### Plano de recuperação v${p.version} — ${p.status}`,
         '',
         p.summary,
@@ -165,51 +161,19 @@ function toMarkdown(r: Awaited<ReturnType<typeof loadIncidentReport>>): string {
         '',
       );
       for (const a of p.approvals)
-        out.push(
+        lines.push(
           `- Aprovação ${a.id}: ${a.status}${a.decidedAt ? ` em ${new Date(a.decidedAt).toISOString()}` : ''}${a.invalidReason ? ` — ${a.invalidReason}` : ''}`,
         );
-      if (p.executionResult) out.push('', '```json', JSON.stringify(p.executionResult, null, 2), '```');
-      out.push('');
+      if (p.executionResult) lines.push('', '```json', JSON.stringify(p.executionResult, null, 2), '```');
+      lines.push('');
     }
   }
-  if (r.evidences.length) {
-    out.push('## Evidências citadas', '', '| ID | Fonte | Recurso | Tipo | Referência |', '|---|---|---|---|---|');
-    for (const e of r.evidences) out.push(`| ${e.id} | ${e.provider} | ${e.resource} | ${e.type} | ${String(e.sourceReference).replace(/\|/g, '\\|')} |`);
-    out.push('');
+  if (report.evidences.length) {
+    lines.push('## Evidências citadas', '', '| ID | Fonte | Recurso | Tipo | Referência |', '|---|---|---|---|---|');
+    for (const e of report.evidences)
+      lines.push(`| ${e.id} | ${e.provider} | ${e.resource} | ${e.type} | ${String(e.sourceReference).replace(/\|/g, '\\|')} |`);
+    lines.push('');
   }
-  out.push('## Linha do tempo', '', ...r.incident.history.map((h) => `- ${new Date(h.createdAt).toISOString()} — ${h.message}`), '');
-  return out.join('\n');
-}
-
-export class AuditQuery {
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) resourceType?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) resourceId?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) action?: string;
-  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
-  @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) pageSize?: number;
-}
-
-@ApiTags('audit')
-@ApiBearerAuth()
-@Controller('audit-logs')
-export class AuditController {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
-
-  @Get()
-  @RequirePermission('audit:read')
-  @Header('cache-control', 'no-store')
-  async list(@Ctx() ctx: RequestContext, @Query() q: AuditQuery) {
-    const { skip, take, page, pageSize } = paginate(q);
-    const where = {
-      organizationId: ctx.organizationId,
-      ...(q.resourceType ? { resourceType: q.resourceType } : {}),
-      ...(q.resourceId ? { resourceId: q.resourceId } : {}),
-      ...(q.action ? { action: { startsWith: q.action } } : {}),
-    };
-    const [items, total] = await Promise.all([
-      this.prisma.client.auditLog.findMany({ where, skip, take, orderBy: { createdAt: 'desc' } }),
-      this.prisma.client.auditLog.count({ where }),
-    ]);
-    return { items, total, page, pageSize };
-  }
+  lines.push('## Linha do tempo', '', ...report.incident.history.map((h) => `- ${new Date(h.createdAt).toISOString()} — ${h.message}`), '');
+  return lines.join('\n');
 }

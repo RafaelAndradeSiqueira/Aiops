@@ -76,14 +76,22 @@ export const recoveryPlanDraftSchema = z.object({
 });
 export type RecoveryPlanDraft = z.infer<typeof recoveryPlanDraftSchema>;
 
+export interface PlanStep {
+  operation: string;
+  params: Record<string, unknown>;
+  rationale?: string;
+}
+
 export interface ApprovalBinding {
   organizationId: string;
   serviceId: string;
   environment: string;
   planId: string;
   planVersion: number;
-  steps: Array<Pick<RecoveryStep, 'operation' | 'params'>>;
+  steps: PlanStep[];
 }
+
+export const operationParamsOf = (steps: PlanStep[]) => steps.map((step) => ({ operation: step.operation, params: step.params }));
 
 export function computePlanHash(binding: ApprovalBinding): string {
   return hashCanonical({
@@ -92,6 +100,6 @@ export function computePlanHash(binding: ApprovalBinding): string {
     environment: binding.environment,
     planId: binding.planId,
     planVersion: binding.planVersion,
-    steps: binding.steps.map((s) => ({ operation: s.operation, params: s.params })),
+    steps: operationParamsOf(binding.steps),
   });
 }

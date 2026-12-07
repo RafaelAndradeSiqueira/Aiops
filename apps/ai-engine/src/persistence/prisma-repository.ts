@@ -1,7 +1,6 @@
 import { Prisma, type PrismaClient } from '@aiops/database';
-import type { AgentResult, RecoveryPlanDraft } from '@aiops/shared-schemas';
+import { computePlanHash, type AgentResult, type RecoveryPlanDraft } from '@aiops/shared-schemas';
 import type { InvestigationEvent, InvestigationEventType } from '@aiops/shared-types';
-import { computePlanHash, operationParamsOf } from '../recovery/authorization.js';
 import type { Diagnosis, EngineRepository, EvidenceRecord, RankedHypothesis, ToolCallLog } from './ports.js';
 
 export type EventPublisher = (event: InvestigationEvent) => Promise<void>;
@@ -133,7 +132,7 @@ export class PrismaEngineRepository implements EngineRepository {
         environment: incident.environment,
         planId: created.id,
         planVersion: version,
-        steps: operationParamsOf(steps) as never,
+        steps,
       });
       await tx.recoveryPlan.update({ where: { id: created.id }, data: { planHash } });
       return { planId: created.id, version, planHash, serviceId: incident.serviceId, environment: incident.environment };

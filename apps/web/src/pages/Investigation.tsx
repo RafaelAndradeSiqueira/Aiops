@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { api, eventsUrl } from '../api.js';
+import type { Role } from '@aiops/shared-types';
 import { Link } from '../router.js';
 import { Badge, Card, Empty, fmtDate, Loading, ModeBadge } from '../ui.js';
 import { ApprovalActions } from './Approvals.js';
@@ -140,7 +141,7 @@ function useLiveEvents(id: string, onEvent: () => void) {
   return { events, connected };
 }
 
-export function InvestigationPage({ id, role }: { id: string; role?: string }) {
+export function InvestigationPage({ id, role }: { id: string; role?: Role | undefined }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['investigation', id], queryFn: () => api<Investigation>(`/investigations/${id}`), refetchInterval: 15_000 });
   const ev = useQuery({ queryKey: ['evidences', id], queryFn: () => api<Evidence[]>(`/investigations/${id}/evidences`) });

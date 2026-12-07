@@ -5,7 +5,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module.js';
 import { env } from './common/config.js';
-import { logger } from './common/infra.js';
+import { logger } from './common/logger.js';
 import { httpDuration, httpRequests } from './modules/health.js';
 
 export async function createApp() {

@@ -4,7 +4,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import client from 'prom-client';
 import { Public } from '../common/context.js';
-import { QueueService } from '../common/infra.js';
+import { QueueService } from '../common/queue.service.js';
 import { PrismaService } from '../common/prisma.service.js';
 
 export const registry = new client.Registry();

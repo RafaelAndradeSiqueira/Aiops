@@ -4,16 +4,20 @@ import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AccessGuard } from './common/access.guard.js';
 import { env } from './common/config.js';
-import { AllExceptionsFilter, AuditService, EventsService, QueueService } from './common/infra.js';
+import { AuditService } from './common/audit.service.js';
+import { EventsService } from './common/events.service.js';
+import { AllExceptionsFilter } from './common/exceptions.filter.js';
+import { QueueService } from './common/queue.service.js';
 import { PrismaService } from './common/prisma.service.js';
 import { ApprovalsController } from './modules/approvals.js';
+import { AuditController } from './modules/audit.js';
 import { AuthController } from './modules/auth.js';
 import { ProjectsController, ServicesController } from './modules/catalog.js';
 import { HealthController } from './modules/health.js';
 import { IncidentsController, InvestigationsController } from './modules/incidents.js';
 import { IntegrationsController } from './modules/integrations.js';
 import { OrganizationsController } from './modules/organizations.js';
-import { AuditController, ReportsController } from './modules/reports.js';
+import { ReportsController } from './modules/reports.js';
 
 @Module({
   imports: [

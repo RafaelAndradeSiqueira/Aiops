@@ -80,7 +80,7 @@ function errorEnvelope(provider: string, resource: string, message: string): Env
   return { status: 'error', provider, resource, sourceReference: '', data: null, message };
 }
 
-export function toResult(envelope: Envelope) {
+function toResult(envelope: Envelope) {
   let text = JSON.stringify(envelope);
   if (text.length > MAX_TEXT) {
     text = JSON.stringify({ ...envelope, data: truncateData(envelope.data), message: 'resultado truncado por tamanho' });
@@ -116,7 +116,7 @@ function truncateData(data: unknown): unknown {
   return { preview: s.slice(0, MAX_TEXT - 800), truncated: true };
 }
 
-export function sanitizeError(err: unknown): string {
+function sanitizeError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   return msg
     .replace(/(Bearer\s+)[^\s"]+/gi, '$1[REDACTED]')
@@ -124,7 +124,7 @@ export function sanitizeError(err: unknown): string {
     .slice(0, 500);
 }
 
-export async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([

@@ -452,6 +452,9 @@ importers:
       '@aiops/logger':
         specifier: workspace:*
         version: link:../../packages/logger
+      '@aiops/shared-schemas':
+        specifier: workspace:*
+        version: link:../../packages/shared-schemas
       '@aiops/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -542,6 +545,9 @@ importers:
       '@aiops/mcp-common':
         specifier: workspace:*
         version: link:../common
+      '@aiops/shared-schemas':
+        specifier: workspace:*
+        version: link:../../packages/shared-schemas
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.8)(zod@4.6.7)

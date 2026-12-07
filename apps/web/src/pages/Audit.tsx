@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, canDo } from '../api.js';
+import { api, can } from '../api.js';
+import type { Role } from '@aiops/shared-types';
 import { Card, Empty, fmtDate, Loading } from '../ui.js';
 
 interface Log {
@@ -14,16 +15,16 @@ interface Log {
   createdAt: string;
 }
 
-export function AuditPage({ role }: { role?: string }) {
+export function AuditPage({ role }: { role?: Role | undefined }) {
   const [page, setPage] = useState(1);
   const [action, setAction] = useState('');
   const q = useQuery({
     queryKey: ['audit', page, action],
     queryFn: () =>
       api<{ items: Log[]; total: number; pageSize: number }>(`/audit-logs?page=${page}&pageSize=50${action ? `&action=${encodeURIComponent(action)}` : ''}`),
-    enabled: canDo(role, 'admin'),
+    enabled: can(role, 'audit:read'),
   });
-  if (!canDo(role, 'admin')) return <p className="muted">A auditoria é visível apenas para OWNER/ADMIN.</p>;
+  if (!can(role, 'audit:read')) return <p className="muted">A auditoria é visível apenas para OWNER/ADMIN.</p>;
   return (
     <>
       <h1>Auditoria</h1>

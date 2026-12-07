@@ -7,13 +7,16 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     .string()
     .regex(/^[\w.-]+\/[\w.-]+$/)
     .optional();
-  const cfg = (repo?: string) => {
+  const githubConfig = (repo?: string) => {
     if (!env.GITHUB_TOKEN) throw new NotConfiguredError('Integração GitHub não configurada (GITHUB_TOKEN ausente)');
-    const r = repo ?? env.GITHUB_REPO;
-    if (!r) throw new NotConfiguredError('Repositório não configurado (GITHUB_REPO ausente)');
+    const targetRepo = repo ?? env.GITHUB_REPO;
+    if (!targetRepo) throw new NotConfiguredError('Repositório não configurado (GITHUB_REPO ausente)');
     const allowed = env.GITHUB_ALLOWED_REPOS?.split(',').map((s) => s.trim());
-    if (allowed && !allowed.includes(r)) throw new Error(`Repositório ${r} fora do escopo desta organização`);
-    return { repo: r, headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, 'x-github-api-version': '2022-11-28', 'user-agent': 'aiops-commander' } };
+    if (allowed && !allowed.includes(targetRepo)) throw new Error(`Repositório ${targetRepo} fora do escopo desta organização`);
+    return {
+      repo: targetRepo,
+      headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, 'x-github-api-version': '2022-11-28', 'user-agent': 'aiops-commander' },
+    };
   };
 
   defineTool(server, 'github', 'github', {
@@ -22,16 +25,16 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     description: 'Lista commits recentes do branch padrão (sha, autor, mensagem, data).',
     input: { repo: repoArg, sinceHours: z.number().int().min(1).max(720).default(72), limit: z.number().int().min(1).max(50).default(20) },
     handler: async ({ repo, sinceHours, limit }) => {
-      const c = cfg(repo);
+      const github = githubConfig(repo);
       const since = new Date(Date.now() - sinceHours * 3_600_000).toISOString();
       const rows = await fetchJson<Array<{ sha: string; html_url: string; commit: { message: string; author: { name: string; date: string } } }>>(
-        `${api}/repos/${c.repo}/commits?since=${since}&per_page=${limit}`,
-        { headers: c.headers },
+        `${api}/repos/${github.repo}/commits?since=${since}&per_page=${limit}`,
+        { headers: github.headers },
       );
       return {
         provider: 'github',
-        resource: `commits:${c.repo}`,
-        sourceReference: `https://github.com/${c.repo}/commits`,
+        resource: `commits:${github.repo}`,
+        sourceReference: `https://github.com/${github.repo}/commits`,
         data: rows.map((r) => ({
           sha: r.sha.slice(0, 12),
           author: r.commit.author.name,
@@ -49,14 +52,14 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     description: 'Arquivos alterados em um commit com contagem de linhas e trecho do patch.',
     input: { repo: repoArg, sha: z.string().regex(/^[0-9a-f]{7,40}$/i) },
     handler: async ({ repo, sha }) => {
-      const c = cfg(repo);
+      const github = githubConfig(repo);
       const r = await fetchJson<{
         sha: string;
         html_url: string;
         commit: { message: string };
         stats: unknown;
         files: Array<{ filename: string; status: string; additions: number; deletions: number; patch?: string }>;
-      }>(`${api}/repos/${c.repo}/commits/${sha}`, { headers: c.headers });
+      }>(`${api}/repos/${github.repo}/commits/${sha}`, { headers: github.headers });
       return {
         provider: 'github',
         resource: `commit:${sha}`,
@@ -77,14 +80,14 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     description: 'Título, autor, estado, merge e arquivos de um pull request.',
     input: { repo: repoArg, number: z.number().int().min(1) },
     handler: async ({ repo, number }) => {
-      const c = cfg(repo);
+      const github = githubConfig(repo);
       const pr = await fetchJson<{ title: string; html_url: string; state: string; merged_at: string | null; user: { login: string }; body: string | null }>(
-        `${api}/repos/${c.repo}/pulls/${number}`,
-        { headers: c.headers },
+        `${api}/repos/${github.repo}/pulls/${number}`,
+        { headers: github.headers },
       );
       const files = await fetchJson<Array<{ filename: string; additions: number; deletions: number }>>(
-        `${api}/repos/${c.repo}/pulls/${number}/files?per_page=50`,
-        { headers: c.headers },
+        `${api}/repos/${github.repo}/pulls/${number}/files?per_page=50`,
+        { headers: github.headers },
       );
       return {
         provider: 'github',
@@ -101,17 +104,17 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     description: 'Deployments registrados no GitHub (Deployments API) com ambiente, ref e status.',
     input: { repo: repoArg, environment: z.string().max(50).optional(), limit: z.number().int().min(1).max(30).default(10) },
     handler: async ({ repo, environment, limit }) => {
-      const c = cfg(repo);
+      const github = githubConfig(repo);
       const q = new URLSearchParams({ per_page: String(limit) });
       if (environment) q.set('environment', environment);
       const rows = await fetchJson<Array<{ id: number; sha: string; ref: string; environment: string; created_at: string; creator: { login: string } | null }>>(
-        `${api}/repos/${c.repo}/deployments?${q}`,
-        { headers: c.headers },
+        `${api}/repos/${github.repo}/deployments?${q}`,
+        { headers: github.headers },
       );
       return {
         provider: 'github',
-        resource: `deployments:${c.repo}`,
-        sourceReference: `https://github.com/${c.repo}/deployments`,
+        resource: `deployments:${github.repo}`,
+        sourceReference: `https://github.com/${github.repo}/deployments`,
         data: rows.map((d) => ({
           id: d.id,
           sha: d.sha.slice(0, 12),

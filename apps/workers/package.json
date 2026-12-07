@@ -14,6 +14,7 @@
     "@aiops/config": "workspace:*",
     "@aiops/database": "workspace:*",
     "@aiops/logger": "workspace:*",
+    "@aiops/shared-schemas": "workspace:*",
     "@aiops/shared-types": "workspace:*",
     "bullmq": "^6.7.12",
     "ioredis": "^5.8.2"
