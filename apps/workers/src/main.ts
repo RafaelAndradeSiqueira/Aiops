@@ -134,9 +134,14 @@ worker<{ organizationId: string; incidentId: string; investigationId: string; pl
   try {
     const { envelope } = await hub.call('observability__get_service_metrics', { service: job_, windowMinutes: 5 });
     const metrics = (envelope.data as { metrics?: Record<string, { avg: number | null; max: number | null }> } | undefined)?.metrics ?? {};
-    const errorRate = metrics.error_rate_ratio?.avg ?? null;
     const p95 = metrics.p95_latency_seconds?.avg ?? null;
-    const stable = envelope.status === 'ok' && errorRate !== null && errorRate < 0.05 && (p95 === null || p95 < 1.5);
+    // Mesma regra da verificação imediata: 409 (conflito/deadlock) conta como erro, além de 5xx.
+    const conflictAware = await hub.call('observability__query_metrics', {
+      promql: `sum(rate(http_requests_total{job="${job_}",status=~"5..|409"}[5m])) / clamp_min(sum(rate(http_requests_total{job="${job_}"}[5m])), 0.001)`,
+    });
+    const errorRate =
+      (conflictAware.envelope.data as { result?: Array<{ value: number }> } | null)?.result?.[0]?.value ?? metrics.error_rate_ratio?.avg ?? null;
+    const stable = envelope.status === 'ok' && errorRate !== null && Number.isFinite(errorRate) && errorRate < 0.05 && (p95 === null || p95 < 1.5);
     const data = { status: envelope.status, errorRate, p95Seconds: p95, stable } as Prisma.InputJsonValue;
     await prisma.incidentHistory.create({
       data: {
