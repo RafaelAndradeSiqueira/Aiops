@@ -39,6 +39,7 @@ export class OpenRouterLlmClient implements LlmClient {
       metadata: ctx.meta,
     });
     const content = typeof message.content === 'string' ? message.content : JSON.stringify(message.content);
+
     return {
       message: {
         role: 'assistant' as const,
@@ -55,11 +56,14 @@ export class OpenRouterLlmClient implements LlmClient {
       tags: [ctx.agent],
       metadata: ctx.meta,
     });
+
     if (!result.success) {
       const err = new Error(`Saída estruturada inválida (${name}): ${result.error}`) as Error & { usage?: Usage };
+
       err.usage = result.usage;
       throw err;
     }
+
     return { value: result.data, usage: result.usage };
   }
 }

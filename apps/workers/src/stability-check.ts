@@ -24,9 +24,11 @@ export async function checkPostRecoveryStability(
   const integrations = await loadIntegrations(prisma, organizationId, deps.encryptionKey);
   const prometheusJob = ((incident.service.telemetry ?? {}) as { prometheusJob?: string }).prometheusJob ?? incident.service.name;
   const servers = buildReadServers(integrations, [prometheusJob]).filter((server) => server.name === 'observability');
+
   if (!servers.length) return { skipped: 'sem integração Prometheus' };
 
   const hub = await McpHub.launch(servers);
+
   try {
     const { envelope } = await hub.call('observability__get_service_metrics', { service: prometheusJob, windowMinutes: 5 });
     const metrics = (envelope.data as { metrics?: MetricsSummary } | undefined)?.metrics ?? {};
@@ -67,6 +69,7 @@ export async function checkPostRecoveryStability(
       at: new Date().toISOString(),
       data: { errorRate, p95Seconds: p95, stable },
     });
+
     return { stable, errorRate, p95 };
   } finally {
     await hub.close();

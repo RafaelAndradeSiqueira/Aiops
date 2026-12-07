@@ -15,12 +15,15 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
+
     try {
       const r = await api<Omit<Session, 'orgId'>>('/auth/login', { method: 'POST', body: { email, password } });
+
       if (!r.organizations.length) throw new Error('Usuário sem organização');
       onLogin({ ...r, orgId: r.organizations[0]!.id });
     } catch (err) {
@@ -29,6 +32,7 @@ function Login({ onLogin }: { onLogin: (s: Session) => void }) {
       setBusy(false);
     }
   };
+
   return (
     <div className="login">
       <form onSubmit={submit} className="card login-card">
@@ -64,15 +68,18 @@ export function App() {
   const [session, setSession] = useState<Session | null>(loadSession());
   const route = useRoute();
   const qc = useQueryClient();
+
   const set = (s: Session | null) => {
     saveSession(s);
     setSession(s);
     qc.clear();
   };
+
   if (!session || route[0] === 'login') return <Login onLogin={(s) => (set(s), go('/'))} />;
   const org = session.organizations.find((o) => o.id === session.orgId);
   const [section, id] = route;
   let page;
+
   if (!section) page = <DashboardPage />;
   else if (section === 'incidents' && id) page = <IncidentDetailPage id={id} role={org?.role} />;
   else if (section === 'incidents') page = <IncidentsPage role={org?.role} />;
@@ -83,6 +90,7 @@ export function App() {
   else if (section === 'audit') page = <AuditPage role={org?.role} />;
   else page = <p>Página não encontrada.</p>;
   const current = `/${section ?? ''}`;
+
   return (
     <div className="shell">
       <aside className="sidebar">

@@ -7,8 +7,10 @@ export function createInvestigatorNode({ deps, registry }: InvestigationRuntime)
   return async (input: InvestigatorInput): Promise<InvestigationUpdate> => {
     const { task, iteration, investigationId, incident } = input;
     const execId = await deps.repo.agentStarted({ investigationId, agent: task.agent, iteration, objective: task.objective });
+
     await deps.repo.publish(investigationId, 'agent.started', { agent: task.agent, iteration, objective: task.objective, executionId: execId });
     const tokensBefore = deps.budget.totalTokens;
+
     try {
       const run = await runInvestigator(task.agent, task.objective, incident, {
         llm: deps.llm,
@@ -30,6 +32,7 @@ export function createInvestigatorNode({ deps, registry }: InvestigationRuntime)
         onToolCall: (log) => deps.repo.publish(investigationId, 'agent.tool_call', { agent: task.agent, ...log }),
       });
       const status = run.result.status === 'completed' ? 'COMPLETED' : run.result.status === 'partial' ? 'PARTIAL' : 'FAILED';
+
       await deps.repo.agentFinished(execId, { status, result: run.result, toolCalls: run.toolCalls, tokens: deps.budget.totalTokens - tokensBefore });
       await deps.repo.publish(investigationId, 'agent.completed', {
         agent: task.agent,
@@ -39,9 +42,11 @@ export function createInvestigatorNode({ deps, registry }: InvestigationRuntime)
         findings: run.result.findings.length,
         droppedEvidenceRefs: run.droppedEvidenceRefs,
       });
+
       return { reports: [run.result], evidence: run.evidence };
     } catch (err) {
       const message = (err as Error).message.slice(0, 500);
+
       await deps.repo.agentFinished(execId, { status: 'FAILED', toolCalls: [], tokens: deps.budget.totalTokens - tokensBefore, error: message });
       await deps.repo.publish(investigationId, 'agent.failed', { agent: task.agent, iteration, error: message });
       const failed: AgentResult = {
@@ -52,6 +57,7 @@ export function createInvestigatorNode({ deps, registry }: InvestigationRuntime)
         suggestedNextSteps: [],
         needsMoreInvestigation: true,
       };
+
       return { reports: [failed], evidence: [] };
     }
   };

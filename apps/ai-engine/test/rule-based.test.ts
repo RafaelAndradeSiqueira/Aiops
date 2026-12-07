@@ -32,6 +32,7 @@ describe('Detectores do modo controlado', () => {
         },
       ]),
     ]);
+
     expect(s.map((x) => x.category)).toEqual(['database_lock']);
   });
 
@@ -52,6 +53,7 @@ describe('Detectores do modo controlado', () => {
         },
       },
     ]);
+
     expect(s).toHaveLength(1);
     expect(s[0]!.category).toBe('database_lock');
   });

@@ -33,8 +33,10 @@ export class Database {
       idleTimeoutMillis: 10_000,
       application_name: this.opts.admin ? 'demo-api-admin' : `demo-api-gen${this.generation}`,
     });
+
     pool.on('error', (err) => logger.error({ err, component: 'db-pool' }, 'Erro em conexão ociosa do pool'));
     if (!this.opts.admin) dbPoolMax.set(this.max);
+
     return pool;
   }
 
@@ -54,6 +56,7 @@ export class Database {
 
   private reportPoolMetrics() {
     const s = this.stats();
+
     dbPoolConnections.set({ state: 'total' }, s.total);
     dbPoolConnections.set({ state: 'idle' }, s.idle);
     dbPoolConnections.set({ state: 'in_use' }, s.inUse);
@@ -62,6 +65,7 @@ export class Database {
 
   async query<T extends pg.QueryResultRow = pg.QueryResultRow>(name: string, text: string, params: unknown[] = []): Promise<pg.QueryResult<T>> {
     const end = dbQueryDuration.startTimer({ query: name });
+
     try {
       return await this.pool.query<T>(text, params);
     } catch (err) {
@@ -75,6 +79,7 @@ export class Database {
   async connect(): Promise<pg.PoolClient> {
     try {
       const client = await this.pool.connect();
+
       if (!guardedClients.has(client)) {
         guardedClients.add(client);
         client.on('error', (err) => {
@@ -82,6 +87,7 @@ export class Database {
           logger.error({ err, component: 'db-client' }, 'Erro assíncrono em conexão retirada do pool');
         });
       }
+
       return client;
     } catch (err) {
       dbErrors.inc({ code: classify(err) });
@@ -92,15 +98,19 @@ export class Database {
   async resetPool(): Promise<{ previous: ReturnType<Database['stats']>; generation: number }> {
     const previous = this.stats();
     const old = this.pool;
+
     this.pool = this.createPool();
     void old.end().catch((err) => logger.warn({ err }, 'Falha ao encerrar pool antigo'));
+
     return { previous, generation: this.generation };
   }
 }
 
 function classify(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
+
   if (msg.includes('timeout exceeded when trying to connect')) return 'POOL_TIMEOUT';
+
   return 'UNKNOWN';
 }
 
@@ -150,6 +160,7 @@ export async function migrateLab(db: Database): Promise<void> {
   );
 
   const { rows } = await db.query<{ n: string }>('seed-check', 'SELECT count(*)::text AS n FROM lab_orders');
+
   if (Number(rows[0]?.n ?? 0) === 0) {
     logger.info('Populando tabelas do laboratório (execução única)');
     await db.query(
@@ -171,6 +182,7 @@ export async function migrateLab(db: Database): Promise<void> {
   }
 
   const deployments = await db.query<{ n: string }>('seed-check', 'SELECT count(*)::text AS n FROM lab_deployments');
+
   if (Number(deployments.rows[0]?.n ?? 0) === 0) {
     await db.query(
       'seed',

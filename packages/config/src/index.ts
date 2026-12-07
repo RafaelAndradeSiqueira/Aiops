@@ -5,16 +5,22 @@ import { z } from 'zod';
 
 export function loadEnvFile(start = process.cwd()): string | undefined {
   let dir = resolve(start);
+
   for (let i = 0; i < 6; i++) {
     const candidate = resolve(dir, '.env');
+
     if (existsSync(candidate)) {
       loadDotenv({ path: candidate, quiet: true });
+
       return candidate;
     }
+
     const parent = dirname(dir);
+
     if (parent === dir) break;
     dir = parent;
   }
+
   return undefined;
 }
 
@@ -38,6 +44,7 @@ export const redisEnvSchema = z.object({
 
 export function redisConnectionOptions(redisUrl: string) {
   const url = new URL(redisUrl);
+
   return { host: url.hostname, port: Number(url.port || 6379), password: url.password || undefined, maxRetriesPerRequest: null };
 }
 
@@ -101,21 +108,26 @@ export class EnvValidationError extends Error {
 
 export function parseEnv<S extends z.ZodType>(schema: S, source: NodeJS.ProcessEnv = process.env): z.infer<S> {
   const result = schema.safeParse(source);
+
   if (!result.success) {
     throw new EnvValidationError(result.error.issues.map((i) => `${i.path.join('.') || '(raiz)'}: ${i.message}`));
   }
+
   return result.data;
 }
 
 export function configureLangSmith(env: LlmEnv): { enabled: boolean } {
   const enabled = Boolean(env.LANGSMITH_API_KEY) && env.LANGCHAIN_TRACING_V2 === 'true';
+
   process.env.LANGCHAIN_TRACING_V2 = enabled ? 'true' : 'false';
   process.env.LANGSMITH_TRACING = enabled ? 'true' : 'false';
+
   if (enabled) {
     process.env.LANGSMITH_API_KEY = env.LANGSMITH_API_KEY;
     process.env.LANGSMITH_PROJECT = env.LANGCHAIN_PROJECT;
     if (env.LANGCHAIN_ENDPOINT) process.env.LANGSMITH_ENDPOINT = env.LANGCHAIN_ENDPOINT;
   }
+
   return { enabled };
 }
 

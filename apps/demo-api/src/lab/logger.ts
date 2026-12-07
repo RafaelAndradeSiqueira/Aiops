@@ -4,6 +4,7 @@ import { pino, type Logger } from 'pino';
 export function createLabLogger(): Logger {
   const lokiUrl = process.env.LOKI_URL;
   const targets: pino.TransportTargetOptions[] = [{ target: 'pino/file', options: { destination: 1 }, level: 'info' }];
+
   if (lokiUrl) {
     targets.push({
       target: 'pino-loki',
@@ -18,6 +19,7 @@ export function createLabLogger(): Logger {
       },
     });
   }
+
   return pino({
     level: process.env.LOG_LEVEL ?? 'info',
     base: { service: 'demo-api', environment: 'lab' },

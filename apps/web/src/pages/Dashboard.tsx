@@ -22,8 +22,10 @@ const n = (v: number | null, d = 1) => (v === null ? '—' : v.toFixed(d));
 
 export function DashboardPage() {
   const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/reports/dashboard'), refetchInterval: 10_000 });
+
   if (!q.data) return <Loading error={q.error} />;
   const d = q.data;
+
   return (
     <>
       <h1>Painel</h1>

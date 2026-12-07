@@ -34,11 +34,14 @@ export function IntegrationsPage({ role }: { role?: Role | undefined }) {
   const create = useMutation({
     mutationFn: () => {
       const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => fields[k]).map((k) => [k, fields[k]!]));
+
       return api('/integrations', { method: 'POST', body: { provider, name, config: pick(spec!.config), secrets: pick(spec!.secrets) } });
     },
     onSuccess: () => (setFields({}), setName(''), setProvider(''), qc.invalidateQueries({ queryKey: ['integrations'] })),
   });
+
   if (!q.data) return <Loading error={q.error} />;
+
   return (
     <>
       <h1>Integrações</h1>

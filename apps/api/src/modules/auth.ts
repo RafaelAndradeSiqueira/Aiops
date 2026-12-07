@@ -36,6 +36,7 @@ export class AuthController {
       include: { organization: { select: { id: true, name: true, slug: true } } },
       orderBy: { createdAt: 'asc' },
     });
+
     return {
       accessToken: await this.jwt.signAsync({ sub: user.id, email: user.email }),
       user: { id: user.id, email: user.email, name: user.name },
@@ -50,7 +51,9 @@ export class AuthController {
   async login(@Body() dto: LoginDto) {
     const user = await this.prisma.client.user.findUnique({ where: { email: dto.email.toLowerCase() } });
     const passwordMatches = await bcrypt.compare(dto.password, user?.passwordHash ?? TIMING_SAFE_DUMMY_HASH);
+
     if (!user || !passwordMatches) throw new UnauthorizedException('Credenciais inválidas');
+
     return this.session(user);
   }
 
@@ -59,12 +62,14 @@ export class AuthController {
   @Post('register')
   async register(@Body() dto: RegisterDto) {
     const email = dto.email.toLowerCase();
+
     if (await this.prisma.client.user.findUnique({ where: { email } })) throw new ConflictException('E-mail já cadastrado');
     if (await this.prisma.client.organization.findUnique({ where: { slug: dto.organizationSlug } })) throw new ConflictException('Slug de organização em uso');
     const passwordHash = await bcrypt.hash(dto.password, 12);
     const user = await this.prisma.client.$transaction(async (tx) => {
       const created = await tx.user.create({ data: { email, name: dto.name, passwordHash } });
       const org = await tx.organization.create({ data: { name: dto.organizationName, slug: dto.organizationSlug } });
+
       await tx.organizationMember.create({ data: { organizationId: org.id, userId: created.id, role: 'OWNER' } });
       await tx.auditLog.create({
         data: {
@@ -76,8 +81,10 @@ export class AuthController {
           resourceId: org.id,
         },
       });
+
       return created;
     });
+
     return this.session(user);
   }
 
@@ -87,6 +94,7 @@ export class AuthController {
   async me(@CurrentUser() current: { userId: string }) {
     const user = await this.prisma.client.user.findUniqueOrThrow({ where: { id: current.userId } });
     const session = await this.session(user);
+
     return { user: session.user, organizations: session.organizations };
   }
 }

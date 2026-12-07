@@ -49,6 +49,7 @@ export function defineTool<S extends z.ZodRawShape>(server: McpServer, serverNam
     config: Record<string, unknown>,
     cb: (args: Record<string, unknown>) => Promise<unknown>,
   ) => void;
+
   register(
     def.name,
     { title: def.title, description: def.description, inputSchema: def.input, outputSchema: envelopeShape },
@@ -56,11 +57,13 @@ export function defineTool<S extends z.ZodRawShape>(server: McpServer, serverNam
       const started = Date.now();
       let envelope: Envelope;
       const parsed = z.object(def.input).safeParse(rawArgs);
+
       if (!parsed.success) {
         envelope = errorEnvelope(provider, def.name, `Argumentos inválidos: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
       } else {
         try {
           const result = await withTimeout(def.handler(parsed.data as z.infer<z.ZodObject<S>>), timeoutMs, def.name);
+
           envelope = { status: 'ok', ...result } as Envelope;
         } catch (err) {
           if (err instanceof NotConfiguredError) {
@@ -70,7 +73,9 @@ export function defineTool<S extends z.ZodRawShape>(server: McpServer, serverNam
           }
         }
       }
+
       audit(serverName, { tool: def.name, status: envelope.status, durationMs: Date.now() - started });
+
       return toResult(envelope);
     },
   );
@@ -82,10 +87,13 @@ function errorEnvelope(provider: string, resource: string, message: string): Env
 
 function toResult(envelope: Envelope) {
   let text = JSON.stringify(envelope);
+
   if (text.length > MAX_TEXT) {
     text = JSON.stringify({ ...envelope, data: truncateData(envelope.data), message: 'resultado truncado por tamanho' });
   }
+
   const structured = JSON.parse(text) as Envelope;
+
   return {
     content: [{ type: 'text' as const, text }],
     structuredContent: structured as unknown as Record<string, unknown>,
@@ -95,29 +103,39 @@ function toResult(envelope: Envelope) {
 
 function truncateData(data: unknown): unknown {
   const s = JSON.stringify(data);
+
   if (s.length <= MAX_TEXT - 500) return data;
+
   if (Array.isArray(data)) {
     const out: unknown[] = [];
     let size = 2;
+
     for (const item of data) {
       const len = JSON.stringify(item).length + 1;
+
       if (size + len > MAX_TEXT - 800) break;
       out.push(item);
       size += len;
     }
+
     return { items: out, truncated: true, originalCount: data.length };
   }
+
   if (data && typeof data === 'object') {
     const obj: Record<string, unknown> = {};
+
     for (const [k, v] of Object.entries(data)) obj[k] = truncateData(v);
     const again = JSON.stringify(obj);
+
     if (again.length <= MAX_TEXT - 500) return obj;
   }
+
   return { preview: s.slice(0, MAX_TEXT - 800), truncated: true };
 }
 
 function sanitizeError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
+
   return msg
     .replace(/(Bearer\s+)[^\s"]+/gi, '$1[REDACTED]')
     .replace(/(postgres(?:ql)?:\/\/[^:\s]+:)[^@\s]+@/gi, '$1[REDACTED]@')
@@ -126,6 +144,7 @@ function sanitizeError(err: unknown): string {
 
 async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
+
   try {
     return await Promise.race([
       p,
@@ -149,13 +168,17 @@ export async function httpJson<T = unknown>(
     signal: AbortSignal.timeout(opts.timeoutMs ?? 10_000),
   });
   const text = await res.text();
+
   if (!res.ok) throw new Error(`HTTP ${res.status} de ${new URL(url).host}: ${text.slice(0, 300)}`);
+
   return (text ? JSON.parse(text) : null) as T;
 }
 
 export function allowedServices(): Set<string> | null {
   const raw = process.env.ALLOWED_SERVICES;
+
   if (!raw) return null;
+
   return new Set(
     raw
       .split(',')
@@ -166,20 +189,24 @@ export function allowedServices(): Set<string> | null {
 
 export function assertServiceAllowed(service: string) {
   const allowed = allowedServices();
+
   if (allowed && !allowed.has(service)) throw new ScopeError(`Serviço "${service}" fora do escopo desta organização`);
 }
 
 export function windowFrom(args: { minutesAgo?: number | undefined; start?: string | undefined; end?: string | undefined }, defaultMinutes = 30) {
   const end = args.end ? new Date(args.end) : new Date();
   const start = args.start ? new Date(args.start) : new Date(end.getTime() - (args.minutesAgo ?? defaultMinutes) * 60_000);
+
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) throw new Error('Datas inválidas (use ISO-8601)');
   if (end.getTime() - start.getTime() > 7 * 24 * 3600_000) throw new Error('Janela máxima é de 7 dias');
   if (start >= end) throw new Error('start deve ser anterior a end');
+
   return { start, end };
 }
 
 export async function runStdio(server: McpServer, name: string) {
   const transport = new StdioServerTransport();
+
   await server.connect(transport);
   audit(name, { event: 'started' });
 }

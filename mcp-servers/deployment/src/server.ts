@@ -48,8 +48,10 @@ export class LabDeploymentProvider implements DeploymentProvider {
   constructor(readonly baseUrl: string) {}
   async history(limit: number) {
     const res = await httpJson<{ active: string; items: LabRow[] }>(`${this.baseUrl}/lab/deployments?limit=${limit}`);
+
     return { active: res.active, items: res.items.map(fromLab) };
   }
+
   async details(version: string) {
     return fromLab(await httpJson<LabRow>(`${this.baseUrl}/lab/deployments/${encodeURIComponent(version)}`));
   }
@@ -57,11 +59,14 @@ export class LabDeploymentProvider implements DeploymentProvider {
 
 export function createDeploymentServer(env: NodeJS.ProcessEnv = process.env, provider?: DeploymentProvider): McpServer {
   const server = new McpServer({ name: 'aiops-deployment', version: '0.1.0' });
+
   const get = (): DeploymentProvider => {
     if (provider) return provider;
     if (!env.DEPLOYMENTS_URL) throw new NotConfiguredError('Integração de deployments não configurada (DEPLOYMENTS_URL ausente)');
+
     return new LabDeploymentProvider(env.DEPLOYMENTS_URL.replace(/\/$/, ''));
   };
+
   const version = z.string().regex(/^v\d+\.\d+\.\d+$/, 'formato vX.Y.Z');
 
   defineTool(server, 'deployment', 'lab-deployments', {
@@ -73,6 +78,7 @@ export function createDeploymentServer(env: NodeJS.ProcessEnv = process.env, pro
       const p = get();
       const h = await p.history(limit);
       const now = Date.now();
+
       return {
         provider: p.name,
         resource: 'deployments',
@@ -89,6 +95,7 @@ export function createDeploymentServer(env: NodeJS.ProcessEnv = process.env, pro
     input: { version },
     handler: async ({ version: v }) => {
       const p = get();
+
       return { provider: p.name, resource: `deployment:${v}`, sourceReference: `${p.baseUrl}/lab/deployments/${v}`, data: await p.details(v) };
     },
   });
@@ -103,9 +110,11 @@ export function createDeploymentServer(env: NodeJS.ProcessEnv = process.env, pro
       const h = await p.history(50);
       const from = h.items.find((d) => d.version === fromVersion);
       const to = h.items.find((d) => d.version === toVersion);
+
       if (!from || !to) throw new Error('Versão não encontrada no histórico');
       const [a, b] = from.deployedAt <= to.deployedAt ? [from, to] : [to, from];
       const between = h.items.filter((d) => d.deployedAt > a.deployedAt && d.deployedAt <= b.deployedAt);
+
       return {
         provider: p.name,
         resource: `compare:${fromVersion}..${toVersion}`,

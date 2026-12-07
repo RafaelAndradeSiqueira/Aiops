@@ -8,16 +8,20 @@ export class ReadOnlyPostgres {
   constructor(connectionString: string) {
     this.pool = new pg.Pool({ connectionString, max: 2, connectionTimeoutMillis: 3000, application_name: 'aiops-mcp-database' });
     const u = new URL(connectionString);
+
     this.reference = `postgres://${u.hostname}:${u.port || 5432}${u.pathname}`;
   }
 
   async query<T extends pg.QueryResultRow>(sql: string, params: unknown[] = []): Promise<T[]> {
     const client = await this.pool.connect();
+
     try {
       await client.query('BEGIN READ ONLY');
       await client.query("SET LOCAL statement_timeout = '5s'");
       const res = await client.query<T>(sql, params);
+
       await client.query('COMMIT');
+
       return res.rows;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -35,12 +39,15 @@ export class ReadOnlyPostgres {
 export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: ReadOnlyPostgres): McpServer {
   const server = new McpServer({ name: 'aiops-database', version: '0.1.0' });
   let instance = db;
+
   const get = () => {
     if (instance) return instance;
     if (!env.DATABASE_READONLY_URL) throw new NotConfiguredError('Integração Postgres não configurada (DATABASE_READONLY_URL ausente)');
     instance = new ReadOnlyPostgres(env.DATABASE_READONLY_URL);
+
     return instance;
   };
+
   const now = () => new Date().toISOString();
 
   defineTool(server, 'database', 'postgres', {
@@ -69,6 +76,7 @@ export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: 
             ORDER BY state_change ASC LIMIT 15`,
         ),
       ]);
+
       return {
         provider: 'postgres',
         resource: 'pg_stat_activity',
@@ -87,6 +95,7 @@ export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: 
       const d = get();
       let statements: unknown[] = [];
       let statementsNote: string | undefined;
+
       try {
         statements = await d.query(
           `SELECT left(query, 300) AS query, calls::int, round(mean_exec_time::numeric, 1)::float AS mean_ms,
@@ -99,6 +108,7 @@ export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: 
       } catch (err) {
         statementsNote = `pg_stat_statements indisponível: ${(err as Error).message}`;
       }
+
       const running = await d.query(
         `SELECT pid, application_name AS application, state, wait_event_type, extract(epoch FROM now() - query_start)::float AS running_seconds, left(query, 300) AS query
            FROM pg_stat_activity
@@ -106,6 +116,7 @@ export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: 
           ORDER BY query_start ASC LIMIT $1`,
         [limit],
       );
+
       return {
         provider: 'postgres',
         resource: 'pg_stat_statements',
@@ -130,6 +141,7 @@ export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: 
                 numbackends::int AS backends, stats_reset, pg_database_size(current_database())::bigint AS size_bytes
            FROM pg_stat_database WHERE datname = current_database()`,
       );
+
       return {
         provider: 'postgres',
         resource: 'pg_stat_database',
@@ -163,6 +175,7 @@ export function createDatabaseServer(env: NodeJS.ProcessEnv = process.env, db?: 
         ),
         d.query(`SELECT deadlocks::bigint AS deadlocks_total, stats_reset FROM pg_stat_database WHERE datname = current_database()`),
       ]);
+
       return {
         provider: 'postgres',
         resource: 'pg_locks',

@@ -10,10 +10,12 @@ export class QueueService implements OnModuleDestroy {
 
   private queue(name: QueueName) {
     let queue = this.queues.get(name);
+
     if (!queue) {
       queue = new Queue(name, { connection: redisConnectionOptions(env.REDIS_URL) });
       this.queues.set(name, queue);
     }
+
     return queue;
   }
 
@@ -33,6 +35,7 @@ export class QueueService implements OnModuleDestroy {
       this.queue(QUEUES.investigation).getJobCounts('waiting'),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 2000)),
     ]);
+
     return typeof counts.waiting === 'number';
   }
 

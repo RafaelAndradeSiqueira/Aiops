@@ -35,7 +35,9 @@ export interface EngineOptions {
 
 export async function createPostgresCheckpointer(connectionString: string): Promise<PostgresSaver> {
   const saver = PostgresSaver.fromConnString(connectionString, { schema: 'langgraph' });
+
   await saver.setup();
+
   return saver;
 }
 
@@ -48,6 +50,7 @@ export class InvestigationEngine {
 
   private async serviceLabels(organizationId: string): Promise<string[]> {
     const services = await this.o.prisma.service.findMany({ where: { organizationId }, select: { name: true, telemetry: true } });
+
     return [
       ...new Set(
         services.flatMap((s) =>
@@ -70,9 +73,11 @@ export class InvestigationEngine {
       onRecovered: this.o.onRecovered,
       healthCheck: async (url) => {
         if (!isAllowedHealthUrl(url, this.o.healthAllowedHosts ?? healthAllowedHosts(undefined))) return false;
+
         try {
           const res = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'manual' });
           const body = (await res.json().catch(() => ({}))) as { status?: string };
+
           return res.ok && (body.status === undefined || body.status === 'ok');
         } catch {
           return false;
@@ -81,9 +86,11 @@ export class InvestigationEngine {
       recoveryHub: async (organizationId) => McpHub.launch([buildRecoveryServer(await this.integrations(organizationId))]),
       observabilityHub: async (organizationId, services) => {
         const servers = buildReadServers(await this.integrations(organizationId), services).filter((s) => s.name === 'observability');
+
         return McpHub.launch(servers);
       },
     });
+
     return buildApprovalGraph(deps, this.o.checkpointer);
   }
 
@@ -93,6 +100,7 @@ export class InvestigationEngine {
 
   async ensureApproval(plan: PlanRef): Promise<void> {
     const state = await this.approvalGraph().getState({ configurable: { thread_id: approvalThreadId(plan.planId) } });
+
     if (state.next.length > 0 || state.values?.outcome) return;
     await this.startApproval(plan);
   }
@@ -101,9 +109,11 @@ export class InvestigationEngine {
     const graph = this.approvalGraph();
     const config = { configurable: { thread_id: approvalThreadId(planId) } };
     const state = await graph.getState(config);
+
     if (!state.next.includes('wait_decision'))
       throw new Error(`Grafo de aprovação do plano ${planId} não está aguardando decisão (next=${state.next.join(',') || 'fim'})`);
     const out = await graph.invoke(new Command({ resume: decision }), config);
+
     return { outcome: out.outcome, reason: out.reason };
   }
 
@@ -111,6 +121,7 @@ export class InvestigationEngine {
     const finalAttempt = opts.finalAttempt ?? true;
     const { prisma } = this.o;
     const inv = await prisma.investigation.findUniqueOrThrow({ where: { id: investigationId }, include: { incident: { include: { service: true } } } });
+
     if (['COMPLETED', 'FAILED', 'CANCELLED', 'AWAITING_APPROVAL', 'EXECUTING'].includes(inv.status)) return { skipped: true, status: inv.status };
     const { incident } = inv;
     const integrations = await this.integrations(inv.organizationId);
@@ -123,6 +134,7 @@ export class InvestigationEngine {
     });
     const base = this.o.llmClient ?? createLlmClient(this.o.llmEnv);
     const llm = withBudget(base, budget);
+
     await prisma.$transaction([
       prisma.investigation.update({
         where: { id: inv.id },
@@ -134,6 +146,7 @@ export class InvestigationEngine {
     const telemetry = (incident.service.telemetry ?? {}) as Record<string, unknown>;
     const serviceLabel = (telemetry.prometheusJob as string | undefined) ?? incident.service.name;
     let similar: IncidentContext['similarIncidents'] = [];
+
     try {
       similar = await recallSimilarIncidents(prisma, this.o.embeddings, inv.organizationId, {
         id: incident.id,
@@ -145,6 +158,7 @@ export class InvestigationEngine {
     } catch {
       similar = [];
     }
+
     const context: IncidentContext = {
       incidentId: incident.id,
       title: incident.title,
@@ -157,6 +171,7 @@ export class InvestigationEngine {
     };
 
     const hub = await McpHub.launch(buildReadServers(integrations, await this.serviceLabels(inv.organizationId)));
+
     try {
       const graph = buildInvestigationGraph(
         {
@@ -178,6 +193,7 @@ export class InvestigationEngine {
         : existing.next.length > 0
           ? await graph.invoke(null, config)
           : await graph.invoke({ investigationId: inv.id, incident: context }, config);
+
       if (out.outcome === 'awaiting_approval' && out.recoveryPlan) {
         await this.ensureApproval(out.recoveryPlan as PlanRef);
       } else {
@@ -187,9 +203,11 @@ export class InvestigationEngine {
         ]);
         await repo.publish(inv.id, 'investigation.completed', { outcome: out.outcome });
       }
+
       return { skipped: false, outcome: out.outcome, usage: budget.snapshot() };
     } catch (err) {
       const message = (err as Error).message.slice(0, 1000);
+
       if (!finalAttempt) {
         await prisma.investigation.update({
           where: { id: inv.id },
@@ -198,6 +216,7 @@ export class InvestigationEngine {
         await repo.publish(inv.id, 'investigation.retrying', { error: message });
         throw err;
       }
+
       await prisma.investigation.update({
         where: { id: inv.id },
         data: {

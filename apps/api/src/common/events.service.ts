@@ -14,16 +14,21 @@ export class EventsService implements OnModuleDestroy {
   private subscriber() {
     if (!this.redis) {
       const { host, port, password } = redisConnectionOptions(env.REDIS_URL);
+
       this.redis = new Redis({ host, port, password });
       this.redis.on('message', (channel: string, raw: string) => {
         const listeners = this.listeners.get(channel);
+
         if (!listeners) return;
+
         try {
           const event = JSON.parse(raw) as InvestigationEvent;
+
           for (const listener of listeners) listener(event);
         } catch {}
       });
     }
+
     return this.redis;
   }
 
@@ -31,15 +36,19 @@ export class EventsService implements OnModuleDestroy {
     const channel = investigationChannel(investigationId);
     const redis = this.subscriber();
     let listeners = this.listeners.get(channel);
+
     if (!listeners) {
       listeners = new Set();
       this.listeners.set(channel, listeners);
       await redis.subscribe(channel);
     }
+
     listeners.add(listener);
     const channelListeners = listeners;
+
     return async () => {
       channelListeners.delete(listener);
+
       if (channelListeners.size === 0) {
         this.listeners.delete(channel);
         await redis.unsubscribe(channel).catch(() => undefined);

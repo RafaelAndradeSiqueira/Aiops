@@ -27,7 +27,9 @@ export const AllowQueryToken = () => SetMetadata(QUERY_TOKEN, true);
 
 export const Ctx = createParamDecorator((_: unknown, ctx: ExecutionContext): RequestContext => {
   const req = ctx.switchToHttp().getRequest<AuthedRequest>();
+
   if (!req.ctx) throw new Error('Contexto de organização ausente');
+
   return req.ctx;
 });
 

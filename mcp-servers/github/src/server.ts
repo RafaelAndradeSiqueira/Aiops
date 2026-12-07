@@ -7,12 +7,16 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     .string()
     .regex(/^[\w.-]+\/[\w.-]+$/)
     .optional();
+
   const githubConfig = (repo?: string) => {
     if (!env.GITHUB_TOKEN) throw new NotConfiguredError('Integração GitHub não configurada (GITHUB_TOKEN ausente)');
     const targetRepo = repo ?? env.GITHUB_REPO;
+
     if (!targetRepo) throw new NotConfiguredError('Repositório não configurado (GITHUB_REPO ausente)');
     const allowed = env.GITHUB_ALLOWED_REPOS?.split(',').map((s) => s.trim());
+
     if (allowed && !allowed.includes(targetRepo)) throw new Error(`Repositório ${targetRepo} fora do escopo desta organização`);
+
     return {
       repo: targetRepo,
       headers: { authorization: `Bearer ${env.GITHUB_TOKEN}`, 'x-github-api-version': '2022-11-28', 'user-agent': 'aiops-commander' },
@@ -31,6 +35,7 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         `${api}/repos/${github.repo}/commits?since=${since}&per_page=${limit}`,
         { headers: github.headers },
       );
+
       return {
         provider: 'github',
         resource: `commits:${github.repo}`,
@@ -60,6 +65,7 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         stats: unknown;
         files: Array<{ filename: string; status: string; additions: number; deletions: number; patch?: string }>;
       }>(`${api}/repos/${github.repo}/commits/${sha}`, { headers: github.headers });
+
       return {
         provider: 'github',
         resource: `commit:${sha}`,
@@ -89,6 +95,7 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         `${api}/repos/${github.repo}/pulls/${number}/files?per_page=50`,
         { headers: github.headers },
       );
+
       return {
         provider: 'github',
         resource: `pr:${number}`,
@@ -106,11 +113,13 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     handler: async ({ repo, environment, limit }) => {
       const github = githubConfig(repo);
       const q = new URLSearchParams({ per_page: String(limit) });
+
       if (environment) q.set('environment', environment);
       const rows = await fetchJson<Array<{ id: number; sha: string; ref: string; environment: string; created_at: string; creator: { login: string } | null }>>(
         `${api}/repos/${github.repo}/deployments?${q}`,
         { headers: github.headers },
       );
+
       return {
         provider: 'github',
         resource: `deployments:${github.repo}`,

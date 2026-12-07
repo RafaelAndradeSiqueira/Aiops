@@ -2,10 +2,12 @@ import { defineTool, httpJson, McpServer, NotConfiguredError, z } from '@aiops/m
 
 export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJson: typeof httpJson = httpJson): McpServer {
   const server = new McpServer({ name: 'aiops-sentry', version: '0.1.0' });
+
   const sentryConfig = () => {
     if (!env.SENTRY_AUTH_TOKEN || !env.SENTRY_ORG || !env.SENTRY_PROJECT) {
       throw new NotConfiguredError('Integração Sentry não configurada (SENTRY_AUTH_TOKEN/SENTRY_ORG/SENTRY_PROJECT ausentes)');
     }
+
     return {
       base: (env.SENTRY_BASE_URL ?? 'https://sentry.io').replace(/\/$/, ''),
       org: env.SENTRY_ORG,
@@ -13,6 +15,7 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
       headers: { authorization: `Bearer ${env.SENTRY_AUTH_TOKEN}` },
     };
   };
+
   const issueId = z.string().regex(/^\d+$/);
 
   defineTool(server, 'sentry', 'sentry', {
@@ -30,6 +33,7 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
       const rows = await fetchJson<
         Array<{ id: string; title: string; culprit: string; count: string; firstSeen: string; lastSeen: string; level: string; permalink: string }>
       >(`${sentry.base}/api/0/projects/${sentry.org}/${sentry.project}/issues/?${q}`, { headers: sentry.headers });
+
       return {
         provider: 'sentry',
         resource: `issues:${sentry.project}`,
@@ -65,6 +69,7 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         }>;
       }>(`${sentry.base}/api/0/organizations/${sentry.org}/issues/${id}/events/latest/`, { headers: sentry.headers });
       const exception = latest.entries.find((e) => e.type === 'exception')?.data.values?.[0];
+
       return {
         provider: 'sentry',
         resource: `issue:${id}`,
@@ -90,6 +95,7 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         `${sentry.base}/api/0/organizations/${sentry.org}/issues/${id}/events/?per_page=${limit}`,
         { headers: sentry.headers },
       );
+
       return {
         provider: 'sentry',
         resource: `issue-events:${id}`,

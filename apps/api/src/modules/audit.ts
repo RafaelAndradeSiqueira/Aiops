@@ -35,6 +35,7 @@ export class AuditController {
       this.prisma.client.auditLog.findMany({ where, skip, take, orderBy: { createdAt: 'desc' } }),
       this.prisma.client.auditLog.count({ where }),
     ]);
+
     return { items, total, page, pageSize };
   }
 }

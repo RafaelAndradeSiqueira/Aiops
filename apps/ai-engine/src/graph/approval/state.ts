@@ -73,5 +73,6 @@ export type ApprovalUpdate = Partial<ApprovalGraphState>;
 
 export function requirePlan(state: Pick<ApprovalGraphState, 'plan'>): StoredPlan {
   if (!state.plan) throw new Error('approval graph: plano ausente no estado');
+
   return state.plan;
 }

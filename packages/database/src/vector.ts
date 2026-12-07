@@ -6,12 +6,15 @@ export function toVectorLiteral(values: number[]): string {
   if (values.length !== EMBEDDING_DIMENSIONS) {
     throw new Error(`Embedding com ${values.length} dimensões; esperado ${EMBEDDING_DIMENSIONS}`);
   }
+
   if (values.some((v) => !Number.isFinite(v))) throw new Error('Embedding contém valores não finitos');
+
   return `[${values.join(',')}]`;
 }
 
 export async function setIncidentEmbedding(prisma: PrismaClient, id: string, values: number[]): Promise<void> {
   const literal = toVectorLiteral(values);
+
   await prisma.$executeRaw`UPDATE incident_embeddings SET embedding = ${literal}::vector WHERE id = ${id}::uuid`;
 }
 
@@ -35,6 +38,7 @@ export async function findSimilarIncidents(
   const literal = toVectorLiteral(values);
   const limit = Math.min(Math.max(opts.limit ?? 3, 1), 10);
   const exclude = opts.excludeIncidentId ?? '00000000-0000-0000-0000-000000000000';
+
   return prisma.$queryRaw<SimilarIncident[]>`
     SELECT incident_id AS "incidentId", service_name AS "serviceName", environment,
            symptoms, root_cause AS "rootCause", resolution, recovery_outcome AS "recoveryOutcome",

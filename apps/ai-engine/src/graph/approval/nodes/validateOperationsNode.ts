@@ -8,6 +8,7 @@ export function createValidateOperationsNode() {
         return { outcome: 'invalid_plan', reason: `Operação não permitida: ${step.operation}` };
       }
     }
+
     return {};
   };
 }

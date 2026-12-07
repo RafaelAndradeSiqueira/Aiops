@@ -6,8 +6,10 @@ export function createSupervisorPlanNode({ deps }: InvestigationRuntime) {
   return async (state: InvestigationGraphState): Promise<InvestigationUpdate> => {
     const plan = await planInvestigation(deps.llm, state.incident);
     const tasks = uniqueByAgent(plan.tasks);
+
     await deps.repo.savePlan(state.investigationId, { ...plan, tasks });
     await deps.repo.publish(state.investigationId, 'investigation.plan', { summary: plan.summary, tasks });
+
     return { plan: { ...plan, tasks }, pendingTasks: tasks };
   };
 }

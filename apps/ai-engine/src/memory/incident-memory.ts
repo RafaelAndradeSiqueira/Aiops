@@ -32,12 +32,14 @@ export async function indexResolvedIncident(
       },
     },
   });
+
   if (!incident) return { indexed: false, reason: 'incidente não encontrado' };
   if (incident.status !== 'RESOLVED') return { indexed: false, reason: 'incidente não resolvido' };
   const inv = incident.investigations[0];
   const plan = inv?.recoveryPlans[0];
   const diagnosis = inv?.diagnosis as { title?: string; explanation?: string; conclusive?: boolean } | null;
   const result = plan?.executionResult as { verification?: { passed?: boolean } } | null;
+
   if (!inv || !plan || !diagnosis?.conclusive || !result?.verification?.passed)
     return { indexed: false, reason: 'causa raiz não confirmada por recuperação verificada' };
 
@@ -65,7 +67,9 @@ export async function indexResolvedIncident(
     },
     update: { ...fields, recoveryOutcome: 'verificada com sucesso', content, embeddingModel: embeddings.model },
   });
+
   await setIncidentEmbedding(prisma, row.id, vector);
+
   return { indexed: true };
 }
 
@@ -79,6 +83,7 @@ export async function recallSimilarIncidents(
     memoryText({ serviceName: incident.serviceName, environment: incident.environment, symptoms: `${incident.title}. ${incident.description}`, errors: '' }),
   );
   const rows = await findSimilarIncidents(prisma, organizationId, vector, { limit: 3, excludeIncidentId: incident.id, embeddingModel: embeddings.model });
+
   return rows
     .filter((r) => r.similarity >= 0.15)
     .map((r) => ({ symptoms: r.symptoms, rootCause: r.rootCause, resolution: r.resolution, similarity: Number(r.similarity) }));

@@ -9,6 +9,7 @@ export function createValidateNode({ deps }: InvestigationRuntime) {
       state.analysis,
       state.evidence.map((e) => ({ id: e.id, agent: e.agent, status: e.status })),
     );
+
     await deps.repo.saveHypotheses(state.investigationId, state.iteration, result.hypotheses);
     await deps.repo.publish(state.investigationId, 'hypotheses.ranked', {
       iteration: state.iteration,
@@ -16,6 +17,7 @@ export function createValidateNode({ deps }: InvestigationRuntime) {
       hypotheses: result.hypotheses.map((h) => ({ title: h.title, score: h.score, status: h.status, coverage: h.coverage })),
       notes: result.reasons,
     });
+
     return { hypotheses: result.hypotheses, decision: result.decision, diagnosis: result.diagnosis, validationNotes: result.reasons };
   };
 }

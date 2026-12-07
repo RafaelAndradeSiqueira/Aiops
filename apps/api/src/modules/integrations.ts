@@ -38,17 +38,22 @@ function validateFields(provider: IntegrationProvider, kind: 'config' | 'secrets
   if (!input) return undefined;
   const allowed = PROVIDER_FIELDS[provider][kind];
   const fields: Record<string, string> = {};
+
   for (const [key, value] of Object.entries(input)) {
     if (!allowed.includes(key)) throw new BadRequestException(`Campo ${kind}.${key} não suportado para ${provider}`);
     if (typeof value !== 'string' || value.length > 2000) throw new BadRequestException(`Valor inválido em ${kind}.${key}`);
     if (key.toLowerCase().includes('url') && !isAllowedIntegrationUrl(value, allowedHosts))
       throw new BadRequestException(`${key} deve ser uma URL http(s) para um host em INTEGRATION_ALLOWED_HOSTS`);
+
     if (key === 'connectionString') {
       const check = validatePostgresConnectionString(value, allowedHosts);
+
       if (!check.ok) throw new BadRequestException(`connectionString rejeitada: ${check.reason}`);
     }
+
     fields[key] = value;
   }
+
   return fields;
 }
 
@@ -64,8 +69,10 @@ type IntegrationRow = {
   projectId: string | null;
   createdAt: Date;
 };
+
 function toIntegrationView(row: IntegrationRow) {
   const secretKeys = row.secretsEncrypted ? Object.keys(decryptJson(row.secretsEncrypted, env.ENCRYPTION_KEY)) : [];
+
   return {
     id: row.id,
     provider: row.provider,
@@ -82,9 +89,11 @@ function toIntegrationView(row: IntegrationRow) {
 
 function describeConnectionError(err: unknown): string {
   const code = (err as { code?: string }).code;
+
   if (code === '28P01') return 'falha de autenticação';
   if (code === 'ECONNREFUSED') return 'conexão recusada';
   if ((err as Error).name === 'TimeoutError') return 'tempo esgotado';
+
   return 'falha de conexão';
 }
 
@@ -96,8 +105,10 @@ async function checkConnection(
   const get = async (url: string, headers: Record<string, string> = {}) => {
     if (!isAllowedIntegrationUrl(url, allowedHosts)) return { ok: false, message: 'host fora de INTEGRATION_ALLOWED_HOSTS' };
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(5000), redirect: 'manual' });
+
     return res.ok ? { ok: true, message: `HTTP ${res.status}` } : { ok: false, message: `HTTP ${res.status}` };
   };
+
   try {
     switch (provider) {
       case 'PROMETHEUS':
@@ -117,19 +128,24 @@ async function checkConnection(
         return secrets.token
           ? await get(`${config.baseUrl ?? 'https://sentry.io'}/api/0/`, { authorization: `Bearer ${secrets.token}` })
           : { ok: false, message: 'token ausente' };
+
       case 'POSTGRES': {
         if (!secrets.connectionString) return { ok: false, message: 'connectionString ausente' };
         const check = validatePostgresConnectionString(secrets.connectionString, allowedHosts);
+
         if (!check.ok) return { ok: false, message: check.reason };
         const client = new pg.Client({ connectionString: secrets.connectionString, connectionTimeoutMillis: 4000 });
         let readOnly: string | undefined;
+
         try {
           await client.connect();
           const result = await client.query<{ ro: string }>("SELECT current_setting('default_transaction_read_only') AS ro");
+
           readOnly = result.rows[0]?.ro;
         } finally {
           await client.end().catch(() => undefined);
         }
+
         return readOnly === 'on'
           ? { ok: true, message: 'conectado (somente leitura)' }
           : { ok: false, message: 'role NÃO é somente leitura — configure default_transaction_read_only' };
@@ -151,13 +167,16 @@ export class IntegrationsController {
 
   private async find(ctx: RequestContext, id: string) {
     const integration = await this.prisma.client.integration.findFirst({ where: { id, organizationId: ctx.organizationId } });
+
     if (!integration) throw new NotFoundException('Integração não encontrada');
+
     return integration;
   }
 
   @Get()
   async list(@Ctx() ctx: RequestContext) {
     const rows = await this.prisma.client.integration.findMany({ where: { organizationId: ctx.organizationId }, orderBy: { createdAt: 'asc' } });
+
     return { providers: PROVIDER_FIELDS, items: rows.map(toIntegrationView) };
   }
 
@@ -177,7 +196,9 @@ export class IntegrationsController {
         secretsEncrypted: secrets && Object.keys(secrets).length ? encryptJson(secrets, env.ENCRYPTION_KEY) : null,
       },
     });
+
     await this.audit.log(ctx, 'integration.created', 'integration', row.id, { provider: row.provider, name: row.name, secretKeys: Object.keys(secrets ?? {}) });
+
     return toIntegrationView(row);
   }
 
@@ -189,10 +210,13 @@ export class IntegrationsController {
     const endpointChanged = Object.entries(dto.config ?? {}).some(([k, v]) => k.toLowerCase().includes('url') && currentConfig[k] !== v);
     const existingSecrets = decryptJson(current.secretsEncrypted, env.ENCRYPTION_KEY);
     const incoming = validateFields(current.provider, 'secrets', dto.secrets);
+
     if (endpointChanged) {
       const missing = Object.keys(existingSecrets).filter((k) => !incoming?.[k]);
+
       if (missing.length) throw new BadRequestException(`Ao alterar URLs da integração, reenvie os segredos: ${missing.join(', ')}`);
     }
+
     const secrets = incoming ? (endpointChanged ? incoming : { ...existingSecrets, ...incoming }) : undefined;
     const row = await this.prisma.client.integration.update({
       where: { id: current.id },
@@ -202,10 +226,12 @@ export class IntegrationsController {
         status: 'UNKNOWN',
       },
     });
+
     await this.audit.log(ctx, 'integration.updated', 'integration', id, {
       configKeys: Object.keys(dto.config ?? {}),
       secretKeys: Object.keys(dto.secrets ?? {}),
     });
+
     return toIntegrationView(row);
   }
 
@@ -232,6 +258,7 @@ export class IntegrationsController {
       where: { id },
       data: { status: result.ok ? 'CONNECTED' : 'ERROR', statusMessage: result.message, lastCheckedAt: new Date() },
     });
+
     return toIntegrationView(row);
   }
 }

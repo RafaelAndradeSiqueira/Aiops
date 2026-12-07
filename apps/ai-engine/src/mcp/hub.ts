@@ -15,11 +15,13 @@ export interface McpServerLaunch {
 
 export function resolveServerEntry(name: McpServerName): string {
   const serverJs = fileURLToPath(import.meta.resolve(`@aiops/mcp-${name}`));
+
   return join(dirname(serverJs), 'index.js');
 }
 
 function baseEnv(): Record<string, string> {
   const keep = ['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'NODE_OPTIONS'];
+
   return Object.fromEntries(keep.filter((k) => process.env[k]).map((k) => [k, process.env[k] as string]));
 }
 
@@ -34,6 +36,7 @@ export class McpHub {
 
   static async launch(servers: McpServerLaunch[], opts: { timeoutMs?: number } = {}): Promise<McpHub> {
     const hub = new McpHub(opts.timeoutMs);
+
     try {
       await Promise.all(
         servers.map((s) =>
@@ -47,6 +50,7 @@ export class McpHub {
       await hub.close();
       throw err;
     }
+
     return hub;
   }
 
@@ -54,11 +58,14 @@ export class McpHub {
 
   async connect(name: string, transport: Transport): Promise<void> {
     const client = new Client({ name: `aiops-engine:${name}`, version: '0.1.0' });
+
     await client.connect(transport);
     this.clients.set(name, client);
     const { tools } = await client.listTools();
+
     for (const t of tools) {
       const q = qualifiedToolName(name, t.name);
+
       this.tools.set(q, { name: q, server: name, tool: t.name, description: t.description ?? t.name, parameters: t.inputSchema as Record<string, unknown> });
     }
   }
@@ -66,6 +73,7 @@ export class McpHub {
   specs(allowlist: readonly string[]): ToolSpec[] {
     return allowlist.flatMap((n) => {
       const t = this.tools.get(n);
+
       return t ? [{ name: t.name, description: t.description, parameters: t.parameters }] : [];
     });
   }
@@ -76,11 +84,13 @@ export class McpHub {
 
   async call(qualified: string, args: Record<string, unknown>): Promise<HubToolResult> {
     const t = this.tools.get(qualified);
+
     if (!t) throw new Error(`Ferramenta desconhecida: ${qualified}`);
     const client = this.clients.get(t.server)!;
     const started = Date.now();
     const res = await client.callTool({ name: t.tool, arguments: args }, undefined, { timeout: this.timeoutMs });
     const envelope = (res.structuredContent as ToolEnvelope | undefined) ?? parseText(res.content);
+
     return { envelope, durationMs: Date.now() - started };
   }
 
@@ -92,6 +102,7 @@ export class McpHub {
 
 function parseText(content: unknown): ToolEnvelope {
   const first = Array.isArray(content) ? (content[0] as { type?: string; text?: string } | undefined) : undefined;
+
   try {
     return JSON.parse(first?.text ?? '') as ToolEnvelope;
   } catch {

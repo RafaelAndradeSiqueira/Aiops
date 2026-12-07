@@ -50,6 +50,7 @@ export function buildReadServers(integrations: ResolvedIntegration[], allowedSer
 
 export function integrationIdsByServer(integrations: ResolvedIntegration[]): Record<string, string | undefined> {
   const idOf = (p: ResolvedIntegration['provider']) => integrations.find((i) => i.provider === p)?.id;
+
   return {
     observability: idOf('PROMETHEUS'),
     logs: idOf('LOKI'),
@@ -63,7 +64,9 @@ export function integrationIdsByServer(integrations: ResolvedIntegration[]): Rec
 export function buildRecoveryServer(integrations: ResolvedIntegration[]): McpServerLaunch {
   const rec = integrations.find((i) => i.provider === 'LAB_RECOVERY');
   const e: Record<string, string> = { RECOVERY_EXECUTION_ENABLED: 'true' };
+
   if (str(rec?.config.url)) e.LAB_RECOVERY_URL = rec!.config.url as string;
   if (rec?.secrets.adminToken) e.LAB_ADMIN_TOKEN = rec.secrets.adminToken;
+
   return { name: 'recovery', env: e };
 }

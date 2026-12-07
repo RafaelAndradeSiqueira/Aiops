@@ -3,6 +3,7 @@ import { requirePlan, type ApprovalGraphState, type ApprovalUpdate, type Recover
 export function createFinalizeRejectedNode(deps: RecoveryDeps) {
   return async (state: ApprovalGraphState): Promise<ApprovalUpdate> => {
     await deps.markRejected(requirePlan(state), state.approvalId!);
+
     return { outcome: 'rejected' };
   };
 }

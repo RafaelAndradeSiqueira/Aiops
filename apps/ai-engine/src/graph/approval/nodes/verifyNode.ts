@@ -5,7 +5,9 @@ export function createVerifyNode(deps: RecoveryDeps) {
     if (state.stepResults.some((r) => !r.ok)) return { verification: null };
     const plan = requirePlan(state);
     const verification = await deps.verify(plan);
+
     await deps.publish(plan.investigationId, 'recovery.verified', { ...verification });
+
     return { verification };
   };
 }

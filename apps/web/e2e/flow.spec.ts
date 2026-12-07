@@ -24,6 +24,7 @@ test('OWNER abre incidente e vê a página de detalhe com ações', async ({ pag
   await page.getByRole('button', { name: 'Novo incidente' }).click();
   await page.getByLabel('Serviço').selectOption({ label: 'demo-api (lab)' });
   const title = `E2E ${Date.now()}`;
+
   await page.getByLabel('Título').fill(title);
   await page.getByLabel('Descrição (sintomas observados)').fill('Incidente criado pelo teste E2E.');
   await page.getByRole('button', { name: 'Abrir incidente' }).click();
@@ -48,6 +49,7 @@ test('integrações nunca exibem segredos', async ({ page }) => {
   await page.getByRole('link', { name: 'Integrações' }).click();
   await expect(page.getByRole('cell', { name: 'POSTGRES', exact: true })).toBeVisible();
   const html = await page.content();
+
   expect(html).not.toMatch(/postgres(ql)?:\/\/[^"<\s]*:[^"<\s]*@/);
   await expect(page.getByText('connectionString ●●●●')).toBeVisible();
 });
@@ -57,6 +59,7 @@ test('investigação concluída exibe modo controlado e evidências citadas', as
   await page.getByRole('link', { name: 'Incidentes' }).click();
   await page.getByLabel('Filtrar status').selectOption('RESOLVED');
   const first = page.locator('tbody tr a').first();
+
   test.skip((await first.count()) === 0, 'sem incidentes resolvidos no banco (rode um fluxo completo antes)');
   await first.click();
   await page.locator('table a').first().click();

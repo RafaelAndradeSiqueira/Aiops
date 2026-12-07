@@ -17,8 +17,10 @@ const cleanup: string[] = [];
 
 async function login(email: string) {
   const res = await http.post('/auth/login').send({ email, password: PASSWORD }).expect(200);
+
   return res.body as { accessToken: string; organizations: Array<{ id: string; slug: string }> };
 }
+
 const as = (who: string, org = labOrg) => ({ authorization: `Bearer ${tokens[who]}`, 'x-organization-id': org });
 
 beforeAll(async () => {
@@ -26,12 +28,16 @@ beforeAll(async () => {
   await app.init();
   http = request(app.getHttpServer());
   prisma = app.get(PrismaService).client;
+
   for (const who of ['owner', 'responder', 'viewer']) {
     const s = await login(`${who}@aiops.local`);
+
     tokens[who] = s.accessToken;
     labOrg = s.organizations.find((o) => o.slug === 'aiops-lab')!.id;
   }
+
   const out = await login('outsider@outra.local');
+
   tokens.outsider = out.accessToken;
   otherOrg = out.organizations[0]!.id;
   serviceId = (await prisma.service.findFirstOrThrow({ where: { organizationId: labOrg, name: 'demo-api' } })).id;
@@ -46,6 +52,7 @@ describe('Autenticação', () => {
   it('rejeita credenciais inválidas sem revelar se o e-mail existe', async () => {
     const a = await http.post('/auth/login').send({ email: 'owner@aiops.local', password: 'senha-errada-123' });
     const b = await http.post('/auth/login').send({ email: 'naoexiste@aiops.local', password: 'senha-errada-123' });
+
     expect(a.status).toBe(401);
     expect(b.status).toBe(401);
     expect(a.body.message).toBe(b.body.message);
@@ -70,6 +77,7 @@ describe('Isolamento multi-tenant', () => {
   it('recurso de outra organização é invisível (404), mesmo com id válido', async () => {
     await http.get(`/services/${serviceId}`).set(as('outsider', otherOrg)).expect(404);
     const res = await http.get('/services').set(as('outsider', otherOrg)).expect(200);
+
     expect(res.body.map((s: { id: string }) => s.id)).not.toContain(serviceId);
   });
   it('organizationId no corpo é ignorado/rejeitado', async () => {
@@ -97,6 +105,7 @@ describe('Integrações', () => {
   it('nunca retornam segredos', async () => {
     const res = await http.get('/integrations').set(as('owner')).expect(200);
     const body = JSON.stringify(res.body);
+
     expect(body).not.toMatch(/postgres(ql)?:\/\/[^"]*:[^"]*@/);
     expect(body).not.toContain(process.env.LAB_ADMIN_TOKEN ?? '__sem_token__');
     expect(body).not.toContain('secretsEncrypted');
@@ -105,6 +114,7 @@ describe('Integrações', () => {
     const list = await http.get('/integrations').set(as('owner')).expect(200);
     const rec = list.body.items.find((i: { provider: string }) => i.provider === 'LAB_RECOVERY');
     const patch = (body: object) => http.patch(`/integrations/${rec.id}`).set(as('owner')).send(body);
+
     expect((await patch({ config: { url: 'http://127.0.0.1:4000' } })).status).toBe(400);
     expect((await patch({ config: { url: 'http://127.0.0.1:4000' }, secrets: {} })).status).toBe(400);
     expect((await patch({ config: { url: 'http://metadata.internal' }, secrets: { adminToken: 'x' } })).status).toBe(400);
@@ -124,6 +134,7 @@ describe('Aprovações', () => {
         status: 'AWAITING_APPROVAL',
       },
     });
+
     cleanup.push(incident.id);
     const invId = randomUUID();
     const inv = await prisma.investigation.create({
@@ -142,6 +153,7 @@ describe('Aprovações', () => {
     const steps = [{ operation: 'reset_connection_pool', params: {} }];
     const realHash = computePlanHash({ organizationId: labOrg, serviceId, environment: 'lab', planId, planVersion: 1, steps: steps as never });
     const planHash = opts.tamperHash ? 'a'.repeat(64) : realHash;
+
     await prisma.recoveryPlan.create({
       data: {
         id: planId,
@@ -162,6 +174,7 @@ describe('Aprovações', () => {
         status: 'PENDING_APPROVAL',
       },
     });
+
     return prisma.approval.create({
       data: {
         organizationId: labOrg,
@@ -179,18 +192,21 @@ describe('Aprovações', () => {
   it('invalida aprovação quando o hash não confere com o conteúdo do plano', async () => {
     const a = await pendingApproval({ tamperHash: true });
     const res = await http.post(`/approvals/${a.id}/approve`).set(as('owner')).send({}).expect(409);
+
     expect(res.body.message).toMatch(/hash/);
     expect((await prisma.approval.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('INVALIDATED');
   });
 
   it('marca como expirada e não aprova após o prazo', async () => {
     const a = await pendingApproval({ expired: true });
+
     await http.post(`/approvals/${a.id}/approve`).set(as('owner')).send({}).expect(409);
     expect((await prisma.approval.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('EXPIRED');
   });
 
   it('aprovação de outra organização não é encontrada', async () => {
     const a = await pendingApproval();
+
     await http.post(`/approvals/${a.id}/approve`).set(as('outsider', otherOrg)).send({}).expect(404);
     await http.post(`/approvals/${a.id}/reject`).set(as('owner')).send({ comment: 'limpeza do teste' }).expect(200);
     await http.post(`/approvals/${a.id}/reject`).set(as('owner')).send({}).expect(409);

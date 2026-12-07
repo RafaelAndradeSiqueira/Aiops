@@ -7,9 +7,11 @@ import { isScenarioId, ScenarioState } from './scenarios.js';
 
 function assertAdmin(token: string | undefined) {
   const expected = process.env.LAB_ADMIN_TOKEN;
+
   if (!expected) throw new UnauthorizedException('LAB_ADMIN_TOKEN não configurado no laboratório');
   const a = Buffer.from(token ?? '');
   const b = Buffer.from(expected);
+
   if (a.length !== b.length || !timingSafeEqual(a, b)) throw new UnauthorizedException('Token administrativo inválido');
 }
 
@@ -26,13 +28,16 @@ export class LabController {
   @Get('health')
   async health() {
     let database = 'ok';
+
     try {
       await this.db.query('health', 'SELECT 1');
     } catch {
       database = 'error';
     }
+
     const pool = this.db.stats();
     const status = database === 'ok' && pool.waiting < pool.max ? 'ok' : 'degraded';
+
     return { status, version: this.deployments.version, database, pool };
   }
 
@@ -44,13 +49,16 @@ export class LabController {
   @Get('lab/deployments/:version')
   async getDeployment(@Param('version') version: string) {
     const d = await this.deployments.get(version);
+
     if (!d) throw new NotFoundException(`Deployment ${version} não encontrado`);
+
     return d;
   }
 
   @Get('lab/scenarios')
   scenarios(@Headers('x-lab-admin-token') token?: string) {
     assertAdmin(token);
+
     return this.flags.list();
   }
 
@@ -60,6 +68,7 @@ export class LabController {
     if (!isScenarioId(id)) throw new NotFoundException(`Cenário ${id} desconhecido`);
     if (action !== 'enable' && action !== 'disable') throw new BadRequestException('Ação deve ser enable|disable');
     const enable = action === 'enable';
+
     if (id === 'bad-deployment') {
       if (enable) {
         await this.deployments.deploy({ ...BAD_VERSION, kind: 'deploy' });
@@ -67,8 +76,10 @@ export class LabController {
         await this.deployments.rollback('v1.3.2');
       }
     }
+
     await this.flags.set(id, enable, 'lab-admin');
     this.shop.syncCpuWorker();
+
     return { id, enabled: enable };
   }
 
@@ -77,8 +88,10 @@ export class LabController {
     assertAdmin(token);
     if (!body.flag || !isScenarioId(body.flag)) throw new BadRequestException('flag inválida');
     const wasEnabled = this.flags.isOn(body.flag);
+
     await this.flags.set(body.flag, false, 'recovery');
     this.shop.syncCpuWorker();
+
     return { flag: body.flag, wasEnabled, enabled: false };
   }
 
@@ -87,9 +100,12 @@ export class LabController {
     assertAdmin(token);
     if (!body.targetVersion) throw new BadRequestException('targetVersion obrigatório');
     const from = this.deployments.version;
+
     try {
       const target = await this.deployments.rollback(body.targetVersion);
+
       if (from === BAD_VERSION.version) await this.flags.set('bad-deployment', false, 'recovery');
+
       return { from, to: target.version };
     } catch (err) {
       throw new BadRequestException((err as Error).message);
@@ -101,6 +117,7 @@ export class LabController {
     assertAdmin(token);
     const released = this.shop.destroyLeakedConnections();
     const result = await this.db.resetPool();
+
     return { ...result, leakedConnectionsDiscarded: released };
   }
 
@@ -108,6 +125,7 @@ export class LabController {
   async cancelBlocking(@Body() body: { minDurationSeconds?: number }, @Headers('x-lab-admin-token') token?: string) {
     assertAdmin(token);
     const min = Number(body.minDurationSeconds ?? 30);
+
     if (!Number.isInteger(min) || min < 1 || min > 3600) throw new BadRequestException('minDurationSeconds inválido');
     const { rows } = await this.adminDb.query<{ pid: number; cancelled: boolean }>(
       'cancel_blocking',
@@ -120,6 +138,7 @@ export class LabController {
           AND pid <> pg_backend_pid()`,
       [min],
     );
+
     return { cancelled: rows.filter((r) => r.cancelled).map((r) => r.pid) };
   }
 }

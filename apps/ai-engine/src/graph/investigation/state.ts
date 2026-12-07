@@ -71,6 +71,8 @@ export const INVESTIGATORS: InvestigatorAgentName[] = ['log_analyst', 'metrics_a
 
 export function uniqueByAgent(tasks: InvestigationTask[]): InvestigationTask[] {
   const byAgent = new Map<InvestigatorAgentName, InvestigationTask>();
+
   for (const task of tasks) if (!byAgent.has(task.agent)) byAgent.set(task.agent, task);
+
   return [...byAgent.values()];
 }

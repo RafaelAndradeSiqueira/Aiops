@@ -74,6 +74,7 @@ export class ScenarioState {
 
   async load(): Promise<void> {
     const { rows } = await this.db.query<{ name: string; enabled: boolean; updated_at: Date }>('flags', 'SELECT name, enabled, updated_at FROM lab_flags');
+
     for (const r of rows) if (isScenarioId(r.name)) this.flags.set(r.name, { enabled: r.enabled, since: r.updated_at });
   }
 
@@ -83,11 +84,13 @@ export class ScenarioState {
 
   enabledSince(id: ScenarioId): Date | undefined {
     const f = this.flags.get(id);
+
     return f?.enabled ? f.since : undefined;
   }
 
   async set(id: ScenarioId, enabled: boolean, actor: string): Promise<void> {
     const since = new Date();
+
     await this.db.query(
       'flags',
       `INSERT INTO lab_flags (name, enabled, updated_at) VALUES ($1,$2,$3)

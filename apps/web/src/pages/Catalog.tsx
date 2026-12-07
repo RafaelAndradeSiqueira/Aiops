@@ -46,6 +46,7 @@ export function CatalogPage({ role }: { role?: Role | undefined }) {
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['services'] }),
   });
+
   return (
     <>
       <h1>Projetos e serviços</h1>

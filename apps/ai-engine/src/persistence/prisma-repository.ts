@@ -19,6 +19,7 @@ export class PrismaEngineRepository implements EngineRepository {
     const row = await this.prisma.agentExecution.create({
       data: { organizationId: this.organizationId, investigationId: i.investigationId, agentName: i.agent, iteration: i.iteration, objective: i.objective },
     });
+
     return row.id;
   }
 
@@ -99,9 +100,11 @@ export class PrismaEngineRepository implements EngineRepository {
 
   async createRecoveryPlan(i: { investigationId: string; draft: RecoveryPlanDraft }) {
     const incident = await this.prisma.incident.findUniqueOrThrow({ where: { id: this.incidentId }, select: { serviceId: true, environment: true } });
+
     return this.prisma.$transaction(async (tx) => {
       const last = await tx.recoveryPlan.findFirst({ where: { investigationId: i.investigationId }, orderBy: { version: 'desc' } });
       const version = (last?.version ?? 0) + 1;
+
       if (last)
         await tx.recoveryPlan.updateMany({
           where: { investigationId: i.investigationId, status: { in: ['DRAFT', 'PENDING_APPROVAL'] } },
@@ -134,7 +137,9 @@ export class PrismaEngineRepository implements EngineRepository {
         planVersion: version,
         steps,
       });
+
       await tx.recoveryPlan.update({ where: { id: created.id }, data: { planHash } });
+
       return { planId: created.id, version, planHash, serviceId: incident.serviceId, environment: incident.environment };
     });
   }

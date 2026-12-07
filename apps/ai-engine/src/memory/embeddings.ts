@@ -18,12 +18,16 @@ export class LocalHashEmbedding implements EmbeddingProvider {
       .split(/[^a-z0-9_]+/)
       .filter((t) => t.length > 2);
     const features = [...tokens, ...tokens.slice(1).map((t, i) => `${tokens[i]}_${t}`)];
+
     for (const f of features) {
       const h = createHash('sha256').update(f).digest();
       const idx = h.readUInt32BE(0) % EMBEDDING_DIMENSIONS;
+
       v[idx]! += (h[4]! & 1) === 0 ? 1 : -1;
     }
+
     const norm = Math.sqrt(v.reduce((a, x) => a + x * x, 0)) || 1;
+
     return v.map((x) => x / norm);
   }
 }
@@ -42,10 +46,13 @@ export class OpenRouterEmbedding implements EmbeddingProvider {
       body: JSON.stringify({ model: this.model, input: text.slice(0, 8000), dimensions: EMBEDDING_DIMENSIONS }),
       signal: AbortSignal.timeout(30_000),
     });
+
     if (!res.ok) throw new Error(`Falha no provedor de embeddings: HTTP ${res.status}`);
     const body = (await res.json()) as { data: Array<{ embedding: number[] }> };
     const vec = body.data[0]?.embedding;
+
     if (!vec || vec.length !== EMBEDDING_DIMENSIONS) throw new Error(`Embedding com dimensão inesperada (${vec?.length})`);
+
     return vec;
   }
 }
@@ -58,7 +65,9 @@ export function createEmbeddingProvider(env: {
 }): EmbeddingProvider {
   if (env.EMBEDDINGS_PROVIDER === 'openrouter') {
     if (!env.OPENROUTER_API_KEY) throw new Error('EMBEDDINGS_PROVIDER=openrouter requer OPENROUTER_API_KEY');
+
     return new OpenRouterEmbedding(env.EMBEDDINGS_MODEL, env.OPENROUTER_API_KEY, env.OPENROUTER_BASE_URL);
   }
+
   return new LocalHashEmbedding();
 }

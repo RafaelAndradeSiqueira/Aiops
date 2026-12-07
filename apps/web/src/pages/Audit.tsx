@@ -24,7 +24,9 @@ export function AuditPage({ role }: { role?: Role | undefined }) {
       api<{ items: Log[]; total: number; pageSize: number }>(`/audit-logs?page=${page}&pageSize=50${action ? `&action=${encodeURIComponent(action)}` : ''}`),
     enabled: can(role, 'audit:read'),
   });
+
   if (!can(role, 'audit:read')) return <p className="muted">A auditoria é visível apenas para OWNER/ADMIN.</p>;
+
   return (
     <>
       <h1>Auditoria</h1>

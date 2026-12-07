@@ -42,6 +42,7 @@ describe('Root Cause Validation Graph', () => {
       ]),
       evidence,
     );
+
     expect(r.decision).toBe('diagnosis');
     expect(r.hypotheses[0]!.status).toBe('MOST_LIKELY');
     expect(r.diagnosis?.conclusive).toBe(true);
@@ -50,6 +51,7 @@ describe('Root Cause Validation Graph', () => {
 
   it('descarta evidências inventadas ou sem dados e rejeita hipótese sem suporte real', async () => {
     const r = await validateRootCause(analysis([hyp({ supportingEvidenceIds: ['ev_inventada', 'ev_gith0001'] })]), evidence);
+
     expect(r.hypotheses[0]!.supportingEvidenceIds).toEqual([]);
     expect(r.hypotheses[0]!.status).toBe('REJECTED');
     expect(r.decision).toBe('needs_more_investigation');
@@ -61,11 +63,13 @@ describe('Root Cause Validation Graph', () => {
       analysis([hyp({ supportingEvidenceIds: ['ev_logs0001'] }), hyp({ title: 'Outra', category: 'slow_query', supportingEvidenceIds: ['ev_logs0001'] })]),
       evidence,
     );
+
     expect(r.decision).toBe('needs_more_investigation');
   });
 
   it('respeita a declaração de evidência insuficiente do analista', async () => {
     const r = await validateRootCause(analysis([hyp({ supportingEvidenceIds: ['ev_logs0001', 'ev_depl0001'] })], false), evidence);
+
     expect(r.decision).toBe('needs_more_investigation');
     expect(r.diagnosis?.conclusive).toBe(false);
   });
@@ -73,6 +77,7 @@ describe('Root Cause Validation Graph', () => {
   it('evidência contraditória reduz o score', async () => {
     const a = await validateRootCause(analysis([hyp({ supportingEvidenceIds: ['ev_logs0001'] })]), evidence);
     const b = await validateRootCause(analysis([hyp({ supportingEvidenceIds: ['ev_logs0001'], contradictingEvidenceIds: ['ev_metr0001'] })]), evidence);
+
     expect(b.hypotheses[0]!.score).toBeLessThan(a.hypotheses[0]!.score);
   });
 });
@@ -89,6 +94,7 @@ describe('Evidências como dado não confiável (prompt injection)', () => {
     };
     const ev = reg.register('log_analyst', 'logs__search_logs', env, {});
     const text = formatEvidenceForLlm(ev);
+
     expect(text.match(/<untrusted_data>/g)).toHaveLength(1);
     expect(text.match(/<\/untrusted_data>/g)).toHaveLength(1);
     expect(text).toContain('[tag removida]');
@@ -103,6 +109,7 @@ describe('Evidências como dado não confiável (prompt injection)', () => {
       { status: 'not_configured', provider: 'sentry', resource: '-', sourceReference: '-', message: 'sem token' },
       {},
     );
+
     expect(reg.isUsable(ev.id)).toBe(false);
   });
 });
@@ -119,10 +126,13 @@ class ScriptedLlm implements LlmClient {
         message: { role: 'assistant' as const, content: '', toolCalls: this.calls.map((c, i) => ({ id: `c${i}`, ...c })) },
         usage: { inputTokens: 10, outputTokens: 10 },
       };
+
     return { message: { role: 'assistant' as const, content: `fim (${messages.length})` }, usage: { inputTokens: 10, outputTokens: 10 } };
   }
+
   async structured(messages: ChatMessage[]) {
     const real = messages.flatMap((m) => [...m.content.matchAll(/evidenceId: (ev_[0-9a-f]{8})/g)].map((x) => x[1]!));
+
     return {
       value: {
         agentName: 'log_analyst',
@@ -142,12 +152,14 @@ class ScriptedLlm implements LlmClient {
 
 function fakeHub(): McpHub & { invoked: string[] } {
   const invoked: string[] = [];
+
   return {
     invoked,
     specs: (allow: readonly string[]) => allow.map((name) => ({ name, description: name, parameters: {} })),
     has: (name: string) => name.startsWith('logs__') || name.startsWith('recovery__'),
     call: async (name: string) => {
       invoked.push(name);
+
       return {
         envelope: { status: 'ok', provider: 'loki', resource: 'demo-api', sourceReference: 'loki://q', data: { count: 3 } } as ToolEnvelope,
         durationMs: 1,
@@ -182,6 +194,7 @@ describe('Agente investigador', () => {
       integrationIds: {},
       maxToolCalls: 4,
     });
+
     expect(hub.invoked).toEqual(['logs__aggregate_errors']);
     expect(run.toolCalls.find((t) => t.tool === 'recovery__rollback_deployment')?.status).toBe('denied');
     expect(run.result.findings.map((f) => f.title)).toEqual(['real']);
@@ -192,6 +205,7 @@ describe('Agente investigador', () => {
   it('respeita o limite de chamadas de ferramentas', async () => {
     const hub = fakeHub();
     const llm = new ScriptedLlm(Array.from({ length: 5 }, () => ({ name: 'logs__search_logs', args: {} })));
+
     await runInvestigator('log_analyst', 'x', incident as never, {
       llm,
       hub,

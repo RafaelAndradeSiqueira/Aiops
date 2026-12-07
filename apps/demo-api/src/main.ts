@@ -24,15 +24,20 @@ class MetricsController {
 
 async function bootstrap() {
   const connectionString = process.env.LAB_DATABASE_URL;
+
   if (!connectionString) throw new Error('LAB_DATABASE_URL não configurado');
   const db = new Database(connectionString);
   const adminDb = new Database(connectionString, { admin: true });
+
   await migrateLab(adminDb);
   const flags = new ScenarioState(adminDb);
+
   await flags.load();
   const deployments = new Deployments(adminDb);
+
   await deployments.load();
   const shop = new ShopService(db, flags, deployments);
+
   shop.syncCpuWorker();
 
   @Module({
@@ -48,10 +53,12 @@ async function bootstrap() {
   class AppModule {}
 
   const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
+
   app.use(httpObservability);
   app.useGlobalFilters(new AllExceptionsFilter());
   app.enableShutdownHooks();
   const port = Number(process.env.DEMO_API_PORT ?? 4000);
+
   await app.listen(port);
   logger.info({ port, version: deployments.version, otel: telemetry.enabled }, `demo-api ouvindo na porta ${port}`);
   startTraffic(`http://127.0.0.1:${port}`);

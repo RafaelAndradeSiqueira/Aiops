@@ -61,7 +61,9 @@ export class Budget {
 
   get costUsd(): number | null {
     const { pricePerMTokIn: pi, pricePerMTokOut: po } = this.limits;
+
     if (pi === undefined || po === undefined) return null;
+
     return (this.inputTokens * pi + this.outputTokens * po) / 1_000_000;
   }
 
@@ -88,17 +90,23 @@ export function withBudget(client: LlmClient, budget: Budget): LlmClient {
     async chat(messages, tools, ctx) {
       budget.beforeCall();
       const r = await client.chat(messages, tools, ctx);
+
       budget.record(r.usage);
+
       return r;
     },
     async structured(messages, schema, name, ctx) {
       budget.beforeCall();
+
       try {
         const r = await client.structured(messages, schema, name, ctx);
+
         budget.record(r.usage);
+
         return r;
       } catch (err) {
         const usage = (err as { usage?: Usage }).usage;
+
         if (usage) budget.record(usage);
         throw err;
       }

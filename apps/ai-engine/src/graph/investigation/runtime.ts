@@ -10,6 +10,7 @@ export interface InvestigationRuntime {
 
 export function createInvestigationRuntime(deps: InvestigationDeps): InvestigationRuntime {
   const registry = new EvidenceRegistry();
+
   return {
     deps,
     registry,

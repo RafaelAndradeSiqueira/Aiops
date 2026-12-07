@@ -7,6 +7,7 @@ loadEnvFile();
 export const telemetry = initTelemetry('demo-api');
 
 export const sentryEnabled = Boolean(process.env.SENTRY_DSN);
+
 if (sentryEnabled) {
   Sentry.init({
     dsn: process.env.SENTRY_DSN,

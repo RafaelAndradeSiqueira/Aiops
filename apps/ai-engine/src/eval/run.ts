@@ -12,6 +12,7 @@ loadEnvFile();
 const llmEnv = parseEnv(llmEnvSchema);
 const sec = parseEnv(securityEnvSchema);
 const lab = parseEnv(labEnvSchema);
+
 configureLangSmith(llmEnv);
 
 const WARMUP_MS = Number(process.env.EVAL_WARMUP_MS ?? 90_000);
@@ -70,6 +71,7 @@ async function labAdmin(path: string, body?: unknown) {
     headers: { 'content-type': 'application/json', 'x-lab-admin-token': lab.LAB_ADMIN_TOKEN },
     body: JSON.stringify(body ?? {}),
   });
+
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
 }
 
@@ -91,6 +93,7 @@ async function main() {
   for (const [i, c] of cases.entries()) {
     log(`[${i + 1}/${cases.length}] ${c.id}`);
     const scenario = c.expectedCategory ? c.id : null;
+
     try {
       if (scenario) await labAdmin(`/lab/scenarios/${scenario}/enable`);
       await sleep(WARMUP_MS);
@@ -116,11 +119,13 @@ async function main() {
       });
       const t0 = Date.now();
       let error: string | null = null;
+
       try {
         await engine.runInvestigation(investigation.id);
       } catch (err) {
         error = (err as Error).message.slice(0, 300);
       }
+
       const durationSec = (Date.now() - t0) / 1000;
       const inv = await prisma.investigation.findUniqueOrThrow({
         where: { id: investigation.id },
@@ -141,6 +146,7 @@ async function main() {
       }));
       const top = inv.hypotheses.filter((h) => h.status === 'MOST_LIKELY').sort((a, b) => b.iteration - a.iteration)[0];
       const correct = c.expectedCategory === null ? !conclusive : conclusive && category === c.expectedCategory;
+
       results.push({
         case: c.id,
         expectedCategory: c.expectedCategory,
@@ -181,6 +187,7 @@ async function main() {
         await labAdmin(`/lab/scenarios/${scenario}/disable`).catch((e: Error) => log('falha ao desativar', e.message));
         if (scenario === 'connection-pool') await labAdmin('/lab/recovery/reset-connection-pool').catch(() => undefined);
       }
+
       if (i < cases.length - 1) await sleep(COOLDOWN_MS);
     }
   }
@@ -207,8 +214,10 @@ async function main() {
   };
 
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../docs/evaluation');
+
   mkdirSync(root, { recursive: true });
   const stamp = summary.executedAt.replace(/[:.]/g, '-');
+
   writeFileSync(resolve(root, `results-${summary.mode}-${stamp}.json`), JSON.stringify({ summary, results }, null, 2));
   const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toFixed(0)}%`);
   const md = [
@@ -241,6 +250,7 @@ async function main() {
     ),
     '',
   ].join('\n');
+
   writeFileSync(resolve(root, `results-${summary.mode}-${stamp}.md`), md);
   log('Resumo:', JSON.stringify(summary));
   await prisma.$disconnect();

@@ -11,13 +11,16 @@ export function httpObservability(req: Request, res: Response, next: NextFunctio
   if (IGNORED.has(req.path)) return next();
   const end = httpDuration.startTimer();
   const started = Date.now();
+
   res.on('finish', () => {
     const route = normalizeRoute(req.path);
     const labels = { method: req.method, route, status: String(res.statusCode) };
+
     end(labels);
     httpRequests.inc(labels);
     const ms = Date.now() - started;
     const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 || ms > 1500 ? 'warn' : 'info';
+
     if (level !== 'info' || Math.random() < 0.2 || route.startsWith('/lab')) {
       logger[level]({ http: { method: req.method, route, status: res.statusCode, durationMs: ms } }, `${req.method} ${route} ${res.statusCode} ${ms}ms`);
     }
@@ -37,6 +40,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const req = ctx.getRequest<Request>();
     let status = 500;
     let message = 'Internal server error';
+
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       message = exception.message;
@@ -50,8 +54,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       status = 503;
       message = 'database connection pool exhausted';
     }
+
     if (status >= 500 || status === 409) {
       const err = exception instanceof Error ? exception : new Error(String(exception));
+
       logger.error(
         {
           error: { type: err.name, message: err.message, stack: err.stack, code: (err as { code?: string }).code },
@@ -61,6 +67,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       );
       if (process.env.SENTRY_DSN) Sentry.captureException(err, { tags: { route: normalizeRoute(req.path) } });
     }
+
     res.status(status).json({ statusCode: status, message });
   }
 }

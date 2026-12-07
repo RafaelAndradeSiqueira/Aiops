@@ -10,6 +10,7 @@ export interface Session {
 }
 
 const KEY = 'aiops.session';
+
 export const loadSession = (): Session | null => {
   try {
     return JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Session | null;
@@ -17,6 +18,7 @@ export const loadSession = (): Session | null => {
     return null;
   }
 };
+
 export const saveSession = (s: Session | null) => (s ? sessionStorage.setItem(KEY, JSON.stringify(s)) : sessionStorage.removeItem(KEY));
 
 export class ApiError extends Error {
@@ -38,20 +40,26 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     },
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
+
   if (res.status === 401 && s) {
     saveSession(null);
     location.hash = '#/login';
   }
+
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+
     throw new ApiError(res.status, Array.isArray(body.message) ? body.message.join('; ') : (body.message ?? `HTTP ${res.status}`));
   }
+
   if (res.status === 204) return undefined as T;
+
   return (init.raw ? res.text() : res.json()) as Promise<T>;
 }
 
 export function eventsUrl(investigationId: string) {
   const s = loadSession()!;
+
   return `${API_URL}/investigations/${investigationId}/events?access_token=${encodeURIComponent(s.accessToken)}&org=${encodeURIComponent(s.orgId)}`;
 }
 

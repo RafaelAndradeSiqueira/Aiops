@@ -28,6 +28,7 @@ function CreateIncident({ onDone }: { onDone: () => void }) {
     onSuccess: (r) => (onDone(), go(`/incidents/${r.id}`)),
   });
   const submit = (e: FormEvent) => (e.preventDefault(), m.mutate());
+
   return (
     <form className="form-grid" onSubmit={submit}>
       <label>
@@ -76,6 +77,7 @@ export function IncidentsPage({ role }: { role?: Role | undefined }) {
     queryFn: () => api<{ items: IncidentRow[]; total: number }>(`/incidents?pageSize=50${status ? `&status=${status}` : ''}`),
     refetchInterval: 10_000,
   });
+
   return (
     <>
       <h1>Incidentes</h1>
@@ -176,18 +178,22 @@ export function IncidentDetailPage({ id, role }: { id: string; role?: Role | und
     mutationFn: () => api(`/incidents/${id}`, { method: 'PATCH', body: { status: 'CLOSED' } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['incident', id] }),
   });
+
   const downloadReport = async () => {
     const markdown = await api<string>(`/reports/incidents/${id}?format=markdown`, { raw: true });
     const blob = new Blob([markdown], { type: 'text/markdown' });
     const a = document.createElement('a');
+
     a.href = URL.createObjectURL(blob);
     a.download = `incidente-${id}.md`;
     a.click();
   };
+
   if (!q.data) return <Loading error={q.error} />;
   const i = q.data;
   const active = i.investigations.some((v) => ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL', 'EXECUTING'].includes(v.status));
   const closed = ['RESOLVED', 'CLOSED'].includes(i.status);
+
   return (
     <>
       <p className="crumbs">

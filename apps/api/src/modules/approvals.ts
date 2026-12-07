@@ -46,6 +46,7 @@ export class ApprovalsController {
   @Get()
   list(@Ctx() ctx: RequestContext, @Query('status') status?: string) {
     const statusFilter = APPROVAL_STATUSES.find((known) => known === status);
+
     return this.prisma.client.approval.findMany({
       where: { organizationId: ctx.organizationId, ...(statusFilter ? { status: statusFilter } : {}) },
       orderBy: { requestedAt: 'desc' },
@@ -57,7 +58,9 @@ export class ApprovalsController {
   @Get(':id')
   async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     const approval = await this.prisma.client.approval.findFirst({ where: { id, organizationId: ctx.organizationId }, include: this.approvalInclude });
+
     if (!approval) throw new NotFoundException('Aprovação não encontrada');
+
     return approval;
   }
 
@@ -77,6 +80,7 @@ export class ApprovalsController {
 
   private async decide(ctx: RequestContext, id: string, decision: 'APPROVED' | 'REJECTED', comment?: string) {
     const approval = await this.prisma.client.approval.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { recoveryPlan: true } });
+
     if (!approval) throw new NotFoundException('Aprovação não encontrada');
     if (approval.status !== 'PENDING') throw new ConflictException(`Aprovação não está pendente (status: ${approval.status})`);
 
@@ -108,8 +112,10 @@ export class ApprovalsController {
         canonicalJson(approval.operationParams) !== canonicalJson(operationParamsOf(steps)) && 'parâmetros divergentes',
         plan.status !== 'PENDING_APPROVAL' && `plano em status ${plan.status}`,
       ].filter(Boolean) as string[];
+
       if (problems.length) {
         const reason = problems.join('; ');
+
         await this.prisma.client.approval.update({ where: { id }, data: { status: 'INVALIDATED', invalidReason: reason } });
         await this.audit.log(ctx, 'approval.invalidated', 'approval', id, { reason });
         throw new ConflictException(`Aprovação invalidada: ${reason}`);
@@ -121,12 +127,14 @@ export class ApprovalsController {
         where: { id, status: 'PENDING' },
         data: { status: decision, decidedById: ctx.userId, decidedAt: new Date(), decisionComment: comment ?? null },
       });
+
       if (!count) throw new ConflictException('Aprovação já decidida');
       if (decision === 'APPROVED') await tx.recoveryPlan.update({ where: { id: approval.recoveryPlanId }, data: { status: 'APPROVED' } });
       const investigation = await tx.investigation.findUniqueOrThrow({
         where: { id: approval.recoveryPlan.investigationId },
         select: { incidentId: true },
       });
+
       await tx.incidentHistory.create({
         data: {
           organizationId: ctx.organizationId,
@@ -137,8 +145,10 @@ export class ApprovalsController {
           actorUserId: ctx.userId,
         },
       });
+
       return tx.approval.findUniqueOrThrow({ where: { id } });
     });
+
     await this.audit.log(ctx, `approval.${decision.toLowerCase()}`, 'approval', id, {
       planId: approval.recoveryPlanId,
       planHash: approval.planHash,
@@ -151,6 +161,7 @@ export class ApprovalsController {
       { planId: approval.recoveryPlanId, approvalId: id, decision, decidedById: ctx.userId },
       `decision-${id}`,
     );
+
     return updated;
   }
 }

@@ -71,7 +71,9 @@ export class IncidentsController {
 
   private async find(ctx: RequestContext, id: string) {
     const incident = await this.prisma.client.incident.findFirst({ where: { id, organizationId: ctx.organizationId } });
+
     if (!incident) throw new NotFoundException('Incidente não encontrado');
+
     return incident;
   }
 
@@ -98,6 +100,7 @@ export class IncidentsController {
       }),
       this.prisma.client.incident.count({ where }),
     ]);
+
     return { items, total, page, pageSize };
   }
 
@@ -105,6 +108,7 @@ export class IncidentsController {
   @RequirePermission('incidents:write')
   async create(@Ctx() ctx: RequestContext, @Body() dto: CreateIncidentDto) {
     const service = await this.prisma.client.service.findFirst({ where: { id: dto.serviceId, organizationId: ctx.organizationId } });
+
     if (!service) throw new NotFoundException('Serviço não encontrado');
     const incident = await this.prisma.client.$transaction(async (tx) => {
       const created = await tx.incident.create({
@@ -118,6 +122,7 @@ export class IncidentsController {
           createdById: ctx.userId,
         },
       });
+
       await tx.incidentHistory.create({
         data: {
           organizationId: ctx.organizationId,
@@ -127,9 +132,12 @@ export class IncidentsController {
           actorUserId: ctx.userId,
         },
       });
+
       return created;
     });
+
     await this.audit.log(ctx, 'incident.created', 'incident', incident.id, { severity: dto.severity, serviceId: service.id });
+
     return incident;
   }
 
@@ -158,7 +166,9 @@ export class IncidentsController {
         history: { orderBy: { createdAt: 'asc' } },
       },
     });
+
     if (!incident) throw new NotFoundException('Incidente não encontrado');
+
     return incident;
   }
 
@@ -166,10 +176,12 @@ export class IncidentsController {
   @RequirePermission('incidents:write')
   async update(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateIncidentDto) {
     const current = await this.find(ctx, id);
+
     if (dto.status && ['RECOVERING', 'AWAITING_APPROVAL'].includes(current.status))
       throw new ConflictException('Incidente com recuperação em andamento não pode mudar de status manualmente');
     const updated = await this.prisma.client.$transaction(async (tx) => {
       const incident = await tx.incident.update({ where: { id }, data: { ...dto, ...(dto.status === 'RESOLVED' ? { resolvedAt: new Date() } : {}) } });
+
       await tx.incidentHistory.create({
         data: {
           organizationId: ctx.organizationId,
@@ -181,9 +193,12 @@ export class IncidentsController {
           actorUserId: ctx.userId,
         },
       });
+
       return incident;
     });
+
     await this.audit.log(ctx, 'incident.updated', 'incident', id, { ...dto });
+
     return updated;
   }
 
@@ -191,11 +206,14 @@ export class IncidentsController {
   @RequirePermission('investigations:start')
   async startInvestigation(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: StartInvestigationDto) {
     const incident = await this.find(ctx, id);
+
     if (['RESOLVED', 'CLOSED'].includes(incident.status)) throw new BadRequestException('Incidente já encerrado');
     const idempotencyKey = `${ctx.organizationId}:${dto.idempotencyKey ?? randomUUID()}`;
     const replay = await this.prisma.client.investigation.findUnique({ where: { idempotencyKey } });
+
     if (replay) return replay;
     const active = await this.prisma.client.investigation.findFirst({ where: { incidentId: id, status: { in: [...ACTIVE_INVESTIGATION] } } });
+
     if (active) throw new ConflictException({ message: 'Já existe uma investigação ativa para este incidente', investigationId: active.id });
 
     const investigationId = randomUUID();
@@ -213,6 +231,7 @@ export class IncidentsController {
           startedById: ctx.userId,
         },
       });
+
       await tx.incident.update({ where: { id }, data: { status: 'INVESTIGATING' } });
       await tx.incidentHistory.create({
         data: {
@@ -224,10 +243,13 @@ export class IncidentsController {
           actorUserId: ctx.userId,
         },
       });
+
       return created;
     });
+
     await this.queues.add(QUEUES.investigation, 'investigate', { investigationId }, investigationId);
     await this.audit.log(ctx, 'investigation.started', 'investigation', investigationId, { incidentId: id, llmMode });
+
     return investigation;
   }
 }
@@ -243,6 +265,7 @@ export class InvestigationsController {
 
   private async assertOwned(ctx: RequestContext, id: string) {
     const investigation = await this.prisma.client.investigation.findFirst({ where: { id, organizationId: ctx.organizationId }, select: { id: true } });
+
     if (!investigation) throw new NotFoundException('Investigação não encontrada');
   }
 
@@ -268,13 +291,16 @@ export class InvestigationsController {
         _count: { select: { evidences: true } },
       },
     });
+
     if (!investigation) throw new NotFoundException('Investigação não encontrada');
+
     return investigation;
   }
 
   @Get(':id/evidences')
   async evidences(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     await this.assertOwned(ctx, id);
+
     return this.prisma.client.evidence.findMany({
       where: { investigationId: id, organizationId: ctx.organizationId },
       orderBy: { collectedAt: 'asc' },
@@ -286,9 +312,11 @@ export class InvestigationsController {
   @AllowQueryToken()
   async stream(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string): Promise<Observable<MessageEvent>> {
     await this.assertOwned(ctx, id);
+
     return new Observable<MessageEvent>((subscriber) => {
       let unsubscribe: (() => Promise<void>) | null = null;
       const heartbeat = setInterval(() => subscriber.next({ type: 'heartbeat', data: { at: new Date().toISOString() } }), 15_000);
+
       this.events
         .subscribe(id, (event: InvestigationEvent) => subscriber.next({ type: 'investigation', data: event }))
         .then((stop) => {
@@ -296,6 +324,7 @@ export class InvestigationsController {
           subscriber.next({ type: 'ready', data: { investigationId: id } });
         })
         .catch((err: unknown) => subscriber.error(err));
+
       return () => {
         clearInterval(heartbeat);
         void unsubscribe?.();

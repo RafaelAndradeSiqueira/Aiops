@@ -16,7 +16,9 @@ export function ApprovalActions({ id, role, planHash }: { id: string; role?: Rol
       void qc.invalidateQueries();
     },
   });
+
   if (!can(role, 'approvals:decide')) return <span className="muted small"> Somente OWNER/ADMIN podem decidir.</span>;
+
   return (
     <div className="approval-actions">
       {!confirm ? (
@@ -73,6 +75,7 @@ export function ApprovalsPage({ role }: { role?: Role | undefined }) {
     queryFn: () => api<Approval[]>(`/approvals${status ? `?status=${status}` : ''}`),
     refetchInterval: 10_000,
   });
+
   return (
     <>
       <h1>Aprovações</h1>

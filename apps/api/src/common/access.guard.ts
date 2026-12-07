@@ -26,14 +26,17 @@ export class AccessGuard implements CanActivate {
 
     const header = req.headers.authorization;
     let token = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
+
     if (!token && this.meta<boolean>(QUERY_TOKEN, ctx) && typeof req.query.access_token === 'string') token = req.query.access_token;
     if (!token) throw new UnauthorizedException('Token ausente');
     let payload: { sub: string; email: string };
+
     try {
       payload = await this.jwt.verifyAsync(token);
     } catch {
       throw new UnauthorizedException('Token inválido ou expirado');
     }
+
     req.user = { userId: payload.sub, email: payload.email };
     if (this.meta<boolean>(NO_TENANT, ctx)) return true;
 
@@ -41,15 +44,19 @@ export class AccessGuard implements CanActivate {
     const orgId =
       (Array.isArray(orgHeader) ? orgHeader[0] : orgHeader) ??
       (this.meta<boolean>(QUERY_TOKEN, ctx) && typeof req.query.org === 'string' ? req.query.org : undefined);
+
     if (!orgId || !UUID.test(orgId)) throw new ForbiddenException('Cabeçalho X-Organization-Id ausente ou inválido');
     const membership = await this.prisma.client.organizationMember.findUnique({
       where: { organizationId_userId: { organizationId: orgId, userId: payload.sub } },
     });
+
     if (!membership) throw new ForbiddenException('Sem acesso a esta organização');
     req.ctx = { userId: payload.sub, email: payload.email, organizationId: orgId, role: membership.role as Role, ip: req.ip };
 
     const permission = this.meta<Permission>(PERMISSION, ctx) ?? 'read';
+
     if (!hasPermission(req.ctx.role, permission)) throw new ForbiddenException(`Permissão necessária: ${permission}`);
+
     return true;
   }
 }

@@ -12,7 +12,9 @@ export interface CreatePrismaOptions {
 
 export function createPrismaClient(opts: CreatePrismaOptions = {}): PrismaClient {
   const connectionString = opts.connectionString ?? process.env.DATABASE_URL;
+
   if (!connectionString) throw new Error('DATABASE_URL não configurado');
   const adapter = new PrismaPg({ connectionString, max: opts.max ?? 10 });
+
   return new PrismaClient({ adapter });
 }

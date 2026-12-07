@@ -8,16 +8,21 @@ export function createAssessRiskNode() {
     const plan = requirePlan(state);
     const factors: string[] = [];
     let level = plan.riskLevel;
+
     for (const step of plan.steps) {
       const r = RECOVERY_OPERATIONS[step.operation as keyof typeof RECOVERY_OPERATIONS].risk;
+
       if (RISK_ORDER[r] > RISK_ORDER[level]) level = r;
       factors.push(`${step.operation}: risco ${r}`);
     }
+
     if (plan.environment === 'production' && level !== 'high') {
       level = level === 'low' ? 'medium' : 'high';
       factors.push('ambiente de produção eleva o risco');
     }
+
     if (plan.steps.length > 2) factors.push(`${plan.steps.length} operações encadeadas`);
+
     return { risk: { level, factors } };
   };
 }

@@ -39,13 +39,16 @@ export interface ToolEnvelope<T = unknown> {
 
 export function isAllowedHealthUrl(raw: string, allowedHosts: readonly string[]): boolean {
   let u: URL;
+
   try {
     u = new URL(raw);
   } catch {
     return false;
   }
+
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
   if (u.username || u.password) return false;
+
   return allowedHosts.map((h) => h.trim().toLowerCase()).includes(u.hostname.toLowerCase());
 }
 
@@ -63,18 +66,22 @@ export const integrationAllowedHosts = (env: string | undefined) =>
 
 export function isAllowedEgressHost(hostname: string, allowedHosts: readonly string[]): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+
   return allowedHosts.some((entry) => (entry.startsWith('.') ? h.endsWith(entry) && h.length > entry.length : h === entry));
 }
 
 export function isAllowedIntegrationUrl(raw: string, allowedHosts: readonly string[]): boolean {
   let u: URL;
+
   try {
     u = new URL(raw);
   } catch {
     return false;
   }
+
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
   if (u.username || u.password) return false;
+
   return isAllowedEgressHost(u.hostname, allowedHosts);
 }
 
@@ -82,16 +89,20 @@ const PG_ALLOWED_PARAMS = new Set(['sslmode', 'application_name', 'connect_timeo
 
 export function validatePostgresConnectionString(raw: string, allowedHosts: readonly string[]): { ok: true } | { ok: false; reason: string } {
   let u: URL;
+
   try {
     u = new URL(raw);
   } catch {
     return { ok: false, reason: 'connection string inválida' };
   }
+
   if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:') return { ok: false, reason: 'protocolo deve ser postgres(ql)://' };
   if (!u.hostname || u.hostname.includes(',')) return { ok: false, reason: 'informe exatamente um host' };
   if (!isAllowedEgressHost(u.hostname, allowedHosts)) return { ok: false, reason: `host ${u.hostname} fora de INTEGRATION_ALLOWED_HOSTS` };
   for (const key of u.searchParams.keys()) if (!PG_ALLOWED_PARAMS.has(key)) return { ok: false, reason: `parâmetro não permitido: ${key}` };
   const sslmode = u.searchParams.get('sslmode');
+
   if (sslmode && !['disable', 'prefer', 'require', 'no-verify'].includes(sslmode)) return { ok: false, reason: 'sslmode não suportado' };
+
   return { ok: true };
 }

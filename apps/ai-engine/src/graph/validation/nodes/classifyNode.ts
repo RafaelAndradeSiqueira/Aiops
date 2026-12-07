@@ -6,9 +6,12 @@ export function createClassifyNode() {
     const reasons: string[] = [];
     const top = sorted[0];
     const second = sorted[1];
+
     for (const h of sorted) if (h.supportingEvidenceIds.length === 0) h.status = 'REJECTED';
+
     if (top && top.status !== 'REJECTED') {
       const margin = second ? top.score - second.score : 1;
+
       if (top.score >= VALIDATION_THRESHOLDS.minScore && margin >= VALIDATION_THRESHOLDS.minMargin) {
         top.status = 'MOST_LIKELY';
       } else {
@@ -17,6 +20,7 @@ export function createClassifyNode() {
     } else {
       reasons.push('Nenhuma hipótese sustentada por evidências reais');
     }
+
     return { hypotheses: sorted, reasons };
   };
 }

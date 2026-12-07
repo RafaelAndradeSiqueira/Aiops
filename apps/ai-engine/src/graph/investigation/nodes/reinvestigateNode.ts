@@ -16,11 +16,13 @@ export function createReinvestigateNode({ deps }: InvestigationRuntime) {
       ? tasks
       : INVESTIGATORS.map((agent) => ({ agent, objective: 'Coletar evidências adicionais que confirmem ou refutem as hipóteses atuais.' }));
     const dedup = uniqueByAgent(finalTasks);
+
     await deps.repo.publish(state.investigationId, 'investigation.reinvestigate', {
       iteration: state.iteration + 1,
       tasks: dedup,
       reasons: state.validationNotes,
     });
+
     return { iteration: state.iteration + 1, pendingTasks: dedup };
   };
 }

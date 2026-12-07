@@ -114,30 +114,37 @@ const LIVE_LABEL: Record<string, string> = {
 
 function summarize(e: LiveEvent): string {
   const d = e.data;
+
   if (e.type === 'agent.tool_call') return `${d.agent ?? ''} → ${d.tool} (${d.status})`;
   if (e.type === 'agent.started' || e.type === 'agent.completed') return String(d.agent ?? d.agentName ?? '');
   if (e.type === 'evidence.collected') return `${d.evidenceId} · ${d.tool} (${d.status})`;
   if (e.type === 'recovery.step_result') return `${d.operation}: ${d.ok ? 'ok' : 'falhou'}`;
   if (e.type === 'recovery.verified') return d.passed ? 'aprovada' : 'reprovada';
+
   return '';
 }
 
 function useLiveEvents(id: string, onEvent: () => void) {
   const [events, setEvents] = useState<LiveEvent[]>([]);
   const [connected, setConnected] = useState(false);
+
   useEffect(() => {
     setEvents([]);
     setConnected(false);
     const es = new EventSource(eventsUrl(id));
+
     es.addEventListener('ready', () => setConnected(true));
     es.addEventListener('investigation', (m) => {
       const e = JSON.parse((m as MessageEvent<string>).data) as LiveEvent;
+
       setEvents((prev) => [...prev.slice(-300), e]);
       onEvent();
     });
     es.onerror = () => setConnected(false);
+
     return () => es.close();
   }, [id]);
+
   return { events, connected };
 }
 
@@ -150,6 +157,7 @@ export function InvestigationPage({ id, role }: { id: string; role?: Role | unde
     void qc.invalidateQueries({ queryKey: ['investigation', id] });
     void qc.invalidateQueries({ queryKey: ['evidences', id] });
   });
+
   if (!q.data) return <Loading error={q.error} />;
   const inv = q.data;
   const d = inv.diagnosis;
@@ -164,6 +172,7 @@ export function InvestigationPage({ id, role }: { id: string; role?: Role | unde
       {eid}
     </button>
   );
+
   return (
     <>
       <p className="crumbs">

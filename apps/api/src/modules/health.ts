@@ -37,13 +37,16 @@ export class HealthController {
   async health(@Res({ passthrough: true }) res: Response) {
     const check = async (fn: () => Promise<unknown>) => {
       const t = Date.now();
+
       try {
         await fn();
+
         return { status: 'up', latencyMs: Date.now() - t };
       } catch {
         return { status: 'down', latencyMs: Date.now() - t };
       }
     };
+
     const [database, redis] = await Promise.all([
       check(() => this.prisma.client.$queryRaw`SELECT 1`),
       check(() =>
@@ -53,7 +56,9 @@ export class HealthController {
       ),
     ]);
     const ok = database.status === 'up' && redis.status === 'up';
+
     res.status(ok ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
+
     return { status: ok ? 'ok' : 'degraded', checks: { database, redis }, uptimeSeconds: Math.round(process.uptime()) };
   }
 

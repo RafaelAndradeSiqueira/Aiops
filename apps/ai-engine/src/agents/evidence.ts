@@ -28,7 +28,9 @@ export class EvidenceRegistry {
       collectedAt: now,
       hash: hashCanonical({ provider: envelope.provider, resource: envelope.resource, data: envelope.data }),
     };
+
     this.items.set(id, record);
+
     return record;
   }
 
@@ -57,14 +59,18 @@ function extractTimestamp(data: unknown): string | undefined {
   if (!data || typeof data !== 'object') return undefined;
   const d = data as Record<string, unknown>;
   const w = d.window as { end?: string } | undefined;
+
   if (w?.end) return w.end;
   if (typeof d.sampledAt === 'string') return d.sampledAt;
+
   return undefined;
 }
 
 export function formatEvidenceForLlm(e: EvidenceRecord, maxChars = 9000): string {
   let body = JSON.stringify(e.content);
+
   if (body.length > maxChars) body = `${body.slice(0, maxChars)}…[truncado]`;
   body = body.replace(/<\/?untrusted_data>/gi, '[tag removida]');
+
   return `evidenceId: ${e.id}\nstatus: ${e.status}\nprovider: ${e.provider}\nresource: ${e.resource}\n<untrusted_data>\n${body}\n</untrusted_data>`;
 }

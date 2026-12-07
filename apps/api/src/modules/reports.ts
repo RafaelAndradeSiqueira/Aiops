@@ -44,6 +44,7 @@ export class ReportsController {
       db.incident.findMany({ where: { organizationId: org }, orderBy: { detectedAt: 'desc' }, take: 8, include: { service: { select: { name: true } } } }),
     ]);
     const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
     return {
       incidents: {
         open,
@@ -73,8 +74,10 @@ export class ReportsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const report = await loadIncidentReport(this.prisma, ctx.organizationId, id);
+
     if (format !== 'markdown') return report;
     res.setHeader('content-type', 'text/markdown; charset=utf-8');
+
     return toMarkdown(report);
   }
 }
@@ -82,6 +85,7 @@ export class ReportsController {
 async function loadIncidentReport(prisma: PrismaService, organizationId: string, id: string) {
   const db = prisma.client;
   const incident = await db.incident.findFirst({ where: { id, organizationId }, include: { service: true, history: { orderBy: { createdAt: 'asc' } } } });
+
   if (!incident) throw new NotFoundException('Incidente não encontrado');
   const investigations = await db.investigation.findMany({
     where: { incidentId: id, organizationId },
@@ -93,14 +97,17 @@ async function loadIncidentReport(prisma: PrismaService, organizationId: string,
     },
   });
   const evidenceIds = new Set<string>();
+
   for (const inv of investigations) {
     for (const e of (inv.diagnosis as Diagnosis | null)?.evidenceIds ?? []) evidenceIds.add(e);
     for (const h of inv.hypotheses) h.supportingEvidenceIds.concat(h.contradictingEvidenceIds).forEach((e) => evidenceIds.add(e));
   }
+
   const evidences = await db.evidence.findMany({
     where: { id: { in: [...evidenceIds] }, organizationId },
     select: { id: true, provider: true, resource: true, type: true, timestamp: true, sourceReference: true, content: true },
   });
+
   return { generatedAt: new Date().toISOString(), incident, investigations, evidences };
 }
 
@@ -121,8 +128,10 @@ function toMarkdown(report: Awaited<ReturnType<typeof loadIncidentReport>>): str
     incident.description,
     '',
   ];
+
   for (const inv of report.investigations) {
     const diagnosis = inv.diagnosis as Diagnosis | null;
+
     lines.push(
       `## Investigação ${inv.id}`,
       '',
@@ -131,6 +140,7 @@ function toMarkdown(report: Awaited<ReturnType<typeof loadIncidentReport>>): str
       `- Iterações: ${inv.iterations} · chamadas LLM: ${inv.llmCalls} · ferramentas: ${inv.toolCalls} · tokens: ${inv.totalTokens}`,
       '',
     );
+
     if (diagnosis) {
       lines.push(
         '### Diagnóstico',
@@ -144,11 +154,13 @@ function toMarkdown(report: Awaited<ReturnType<typeof loadIncidentReport>>): str
       );
       if (diagnosis.limitations?.length) lines.push('Limitações:', ...diagnosis.limitations.map((l) => `- ${l}`), '');
     }
+
     if (inv.hypotheses.length) {
       lines.push('### Hipóteses', '', '| # | Hipótese | Categoria | Score | Status |', '|---|---|---|---|---|');
       for (const h of inv.hypotheses) lines.push(`| ${h.rank} | ${h.title} | ${h.category} | ${h.score.toFixed(2)} | ${h.status} |`);
       lines.push('');
     }
+
     for (const p of inv.recoveryPlans) {
       lines.push(
         `### Plano de recuperação v${p.version} — ${p.status}`,
@@ -168,12 +180,15 @@ function toMarkdown(report: Awaited<ReturnType<typeof loadIncidentReport>>): str
       lines.push('');
     }
   }
+
   if (report.evidences.length) {
     lines.push('## Evidências citadas', '', '| ID | Fonte | Recurso | Tipo | Referência |', '|---|---|---|---|---|');
     for (const e of report.evidences)
       lines.push(`| ${e.id} | ${e.provider} | ${e.resource} | ${e.type} | ${String(e.sourceReference).replace(/\|/g, '\\|')} |`);
     lines.push('');
   }
+
   lines.push('## Linha do tempo', '', ...report.incident.history.map((h) => `- ${new Date(h.createdAt).toISOString()} — ${h.message}`), '');
+
   return lines.join('\n');
 }

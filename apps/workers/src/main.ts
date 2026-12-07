@@ -88,11 +88,14 @@ const engine = new InvestigationEngine({
 const isFinalAttempt = (job: Job) => job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
 
 const workers: Worker[] = [];
+
 function worker<T>(name: string, concurrency: number, handler: (job: Job<T>) => Promise<unknown>) {
   const instance = new Worker<T>(name, handler, { connection, concurrency, lockDuration: 120_000 });
+
   instance.on('completed', (job) => logger.info({ queue: name, jobId: job.id }, 'job concluído'));
   instance.on('failed', async (job, err) => {
     logger.warn({ queue: name, jobId: job?.id, attempt: job?.attemptsMade, error: err.message }, 'job falhou');
+
     if (job && (err instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1))) {
       await queues.deadLetter.add(
         'dead',
@@ -134,8 +137,10 @@ async function reconcileDecisions() {
     select: { id: true, recoveryPlanId: true, status: true, decidedById: true },
     take: 50,
   });
+
   for (const approval of stuck) {
     const jobId = `decision-${approval.id}`;
+
     if (await queues.recovery.getJob(jobId)) continue;
     await queues.recovery.add(
       'decision',
@@ -145,10 +150,12 @@ async function reconcileDecisions() {
     logger.warn({ approvalId: approval.id }, 'decisão sem job reconciliada (re-enfileirada)');
   }
 }
+
 const reconcileTimer = setInterval(
   () => void reconcileDecisions().catch((err: Error) => logger.error({ error: err.message }, 'falha na reconciliação')),
   60_000,
 );
+
 void reconcileDecisions().catch(() => undefined);
 
 logger.info(
@@ -165,5 +172,6 @@ async function shutdown(signal: string) {
   await prisma.$disconnect();
   process.exit(0);
 }
+
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));

@@ -10,6 +10,7 @@ import { httpDuration, httpRequests } from './modules/health.js';
 
 export async function createApp() {
   const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
+
   app.enableCors({
     origin: env.WEB_ORIGIN.split(',').map((s) => s.trim()),
     credentials: false,
@@ -18,8 +19,10 @@ export async function createApp() {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.use((req: Request, res: Response, next: NextFunction) => {
     const end = httpDuration.startTimer();
+
     res.on('finish', () => {
       const route = (req.route?.path as string | undefined) ?? 'unmatched';
+
       httpRequests.inc({ method: req.method, route, status: String(res.statusCode) });
       end({ method: req.method, route });
       if (route !== '/health' && route !== '/metrics') logger.info({ method: req.method, route, status: res.statusCode }, 'http');
@@ -33,7 +36,9 @@ export async function createApp() {
     .addBearerAuth()
     .addGlobalParameters({ name: 'X-Organization-Id', in: 'header', required: false, schema: { type: 'string', format: 'uuid' } })
     .build();
+
   SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, doc));
   app.enableShutdownHooks();
+
   return app;
 }

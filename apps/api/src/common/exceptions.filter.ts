@@ -17,13 +17,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const req = host.switchToHttp().getRequest<Request>();
     let status: number = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | string[] = 'Erro interno';
+
     if (exception instanceof HttpException) {
       status = exception.getStatus();
       const body = exception.getResponse();
+
       message = typeof body === 'string' ? body : ((body as { message?: string | string[] }).message ?? exception.message);
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError && PRISMA_ERRORS[exception.code]) {
       [status, message] = PRISMA_ERRORS[exception.code]!;
     }
+
     if (status >= 500)
       logger.error(
         { err: exception instanceof Error ? { message: scrubSecrets(exception.message), stack: exception.stack } : exception, path: req.path },

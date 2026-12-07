@@ -15,10 +15,12 @@ function studioIntegrations(): ResolvedIntegration[] {
   const list: ResolvedIntegration[] = [];
   const add = (provider: ResolvedIntegration['provider'], config: Record<string, unknown>, secrets: Record<string, string> = {}) =>
     list.push({ id: `studio-${provider.toLowerCase()}`, provider, config, secrets });
+
   if (process.env.PROMETHEUS_URL) add('PROMETHEUS', { url: process.env.PROMETHEUS_URL });
   if (process.env.LOKI_URL) add('LOKI', { url: process.env.LOKI_URL });
   if (process.env.DEMO_API_URL) add('LAB_DEPLOYMENTS', { url: process.env.DEMO_API_URL });
   if (process.env.LAB_READONLY_DATABASE_URL) add('POSTGRES', {}, { connectionString: process.env.LAB_READONLY_DATABASE_URL });
+
   return list;
 }
 

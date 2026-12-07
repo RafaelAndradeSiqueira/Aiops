@@ -41,11 +41,15 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
   const out: Signal[] = [];
   const add = (e: Ev, category: HypothesisCategory, title: string, description: string, strength = 1) =>
     out.push({ category, title, description, evidenceId: e.id, agent: e.agent, strength });
+
   for (const e of evidence) {
     const d = e.data as Record<string, unknown> | null;
+
     if (!d) continue;
+
     if (e.resource.startsWith('errors:')) {
       const windowEnd = Date.parse(String(get(d, 'window.end') ?? '')) || Date.now();
+
       for (const g of (d.groups as Array<{
         sampleMessage: string;
         count: number;
@@ -57,6 +61,7 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
         if (g.lastSeen && windowEnd - Date.parse(g.lastSeen) > 3 * 60_000) continue;
         const m = g.sampleMessage;
         const where = `${g.count} ocorrências em ${g.routes.join(', ') || 'rotas não identificadas'} (janela anterior: ${g.previousWindowCount})`;
+
         if (/deadlock/i.test(m)) add(e, 'database_lock', 'Deadlocks em transações', `Erros "deadlock detected": ${where}`, 2);
         else if (/pool exhausted|timeout exceeded when trying to connect/i.test(m))
           add(e, 'connection_pool_exhaustion', 'Pool de conexões esgotado', `Falhas ao obter conexão do pool: ${where}`, 2);
@@ -66,18 +71,23 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
         else if (/TypeError|Cannot read properties/i.test(m)) add(e, 'application_error', 'TypeError não tratado', `${m}: ${where}`, 2);
       }
     }
+
     if (e.resource.startsWith('logs:')) {
       const slow = ((d.lines as Array<{ fields: { http?: { route?: string; durationMs?: number } } }>) ?? []).filter(
         (l) => (l.fields.http?.durationMs ?? 0) > 1500,
       );
+
       if (slow.length >= 3) {
         const routes = [...new Set(slow.map((l) => l.fields.http?.route))].join(', ');
+
         add(e, 'latency_degradation', 'Requisições lentas nos logs', `${slow.length} requisições acima de 1,5s (${routes})`, 1);
       }
     }
+
     if (e.resource.startsWith('service:')) {
       const cpu = num(get(d, 'metrics.cpu_cores.avg'));
       const lag = num(get(d, 'metrics.event_loop_lag_p99_seconds.avg'));
+
       if (cpu !== null && cpu > 0.5)
         add(
           e,
@@ -88,17 +98,21 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
         );
       const routes = (get(d, 'p95LatencyByRouteSeconds') as Array<{ route: string; p95: number }>) ?? [];
       const slowRoutes = routes.filter((r) => r.p95 > 1 && r.route !== '/deps/carrier-api/quote');
+
       if (slowRoutes.length > 0 && slowRoutes.length <= 2) {
         for (const r of slowRoutes) {
           const cat: HypothesisCategory = r.route === '/api/orders' ? 'slow_query' : r.route === '/api/catalog' ? 'latency_degradation' : 'latency_degradation';
+
           add(e, cat, `Latência elevada em ${r.route}`, `p95 de ${r.p95.toFixed(2)}s em ${r.route}`, 1);
         }
       }
     }
+
     if (e.resource === 'query' && /cache_requests_total/.test(String(d.query))) {
       const res = (d.result as Array<{ labels: { result?: string }; value: number }>) ?? [];
       const hit = res.find((r) => r.labels.result === 'hit')?.value ?? 0;
       const miss = res.find((r) => r.labels.result === 'miss')?.value ?? 0;
+
       if (miss > 0 && hit / (hit + miss) < 0.2)
         add(
           e,
@@ -108,6 +122,7 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
           2,
         );
     }
+
     if (e.resource === 'query' && /http_requests_total/.test(String(d.query)) && /status=~/.test(String(d.query))) {
       const byStatus: Record<string, HypothesisCategory> = {
         '409': 'database_lock',
@@ -115,8 +130,10 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
         '504': 'dependency_failure',
         '500': 'application_error',
       };
+
       for (const r of (d.result as Array<{ labels: { route?: string; status?: string }; value: number }>) ?? []) {
         const cat = byStatus[r.labels.status ?? ''];
+
         if (cat && r.value >= 0.05)
           add(
             e,
@@ -127,9 +144,11 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
           );
       }
     }
+
     if (e.resource === 'deployments') {
       const items = (d.items as Array<{ version: string; minutesAgo: number; changedFiles: string[]; active: boolean; kind: string }>) ?? [];
       const recent = items.find((i) => i.active && i.minutesAgo <= 60 && i.kind === 'deploy');
+
       if (recent)
         add(
           e,
@@ -139,14 +158,18 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
           1,
         );
     }
+
     if (e.resource === 'pg_stat_activity') {
       const rows = (d.longLivedConnections as Array<{ application: string }>) ?? [];
       const leaked = rows.filter((r) => /^demo-api-gen/.test(r.application ?? '')).length;
+
       if (leaked >= 5) add(e, 'connection_pool_exhaustion', 'Conexões ociosas presas', `${leaked} conexões da aplicação ociosas há mais de 10s`, 2);
     }
+
     if (e.resource === 'pg_stat_statements') {
       const running = (d.currentlyRunning as Array<{ running_seconds: number; query: string }>) ?? [];
       const longRunning = running.filter((r) => r.running_seconds > 0.8 && !/pg_sleep/.test(r.query));
+
       if (longRunning.length)
         add(
           e,
@@ -156,11 +179,14 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
           2,
         );
     }
+
     if (e.resource === 'pg_locks') {
       const pairs = (d.blockingPairs as unknown[]) ?? [];
+
       if (pairs.length) add(e, 'database_lock', 'Sessões bloqueadas por locks', `${pairs.length} sessão(ões) aguardando locks`, 1);
     }
   }
+
   return out;
 }
 
@@ -180,6 +206,7 @@ function agentResult(agent: string, evidence: readonly Ev[]): AgentResult {
     evidenceIds: [s.evidenceId],
     confidence: Math.min(0.9, 0.4 + 0.2 * s.strength),
   }));
+
   return {
     agentName: agent as AgentResult['agentName'],
     status: findings.length ? 'completed' : evidence.length ? 'partial' : 'failed',
@@ -197,10 +224,13 @@ function rootCause(evidence: readonly Ev[]): RootCauseAnalysis {
   const deploy = signals.find((s) => s.category === 'deployment_regression');
   const rangeError = signals.find((s) => /RangeError/.test(s.title));
   const groups = new Map<HypothesisCategory, Signal[]>();
+
   for (const s of signals) {
     const cat = deploy && rangeError && s.category === 'application_error' ? 'deployment_regression' : s.category;
+
     groups.set(cat, [...(groups.get(cat) ?? []), s]);
   }
+
   if (!deploy) groups.delete('deployment_regression');
   else if (!rangeError && (groups.get('deployment_regression')?.length ?? 0) === 1) {
     groups.set(
@@ -208,10 +238,12 @@ function rootCause(evidence: readonly Ev[]): RootCauseAnalysis {
       groups.get('deployment_regression')!.map((s) => ({ ...s, strength: 0.5 })),
     );
   }
+
   const ranked = [...groups.entries()]
     .map(([category, sigs]) => ({ category, sigs, weight: sigs.reduce((a, s) => a + s.strength, 0) + new Set(sigs.map((s) => s.agent)).size }))
     .sort((a, b) => b.weight - a.weight)
     .slice(0, 4);
+
   if (ranked.length === 0) {
     return {
       hypotheses: [
@@ -231,6 +263,7 @@ function rootCause(evidence: readonly Ev[]): RootCauseAnalysis {
       additionalInvestigation: [],
     };
   }
+
   const hypotheses = ranked.map((r, i) => ({
     title: r.sigs[0]!.title,
     description: r.sigs
@@ -243,6 +276,7 @@ function rootCause(evidence: readonly Ev[]): RootCauseAnalysis {
     confidence: Math.min(0.9, 0.3 + 0.12 * r.weight),
   }));
   const top = ranked[0]!;
+
   return {
     hypotheses,
     mostLikelyIndex: 0,
@@ -275,10 +309,12 @@ function recoveryPlan(category: string, evidence: readonly Ev[]): RecoveryPlanDr
     riskLevel: 'low',
     steps: [{ operation: 'disable_feature_flag', params: { flag: f as 'http-500' }, rationale }],
   });
+
   switch (category) {
     case 'deployment_regression': {
       const deployments = evidence.find((e) => e.resource === 'deployments')?.data as { items?: Array<{ version: string; active: boolean }> } | undefined;
       const prev = deployments?.items?.find((i) => !i.active)?.version ?? 'v1.3.2';
+
       return {
         ...base,
         summary: `Rollback para ${prev}`,
@@ -287,6 +323,7 @@ function recoveryPlan(category: string, evidence: readonly Ev[]): RecoveryPlanDr
         rollbackStrategy: 'Reimplantar a versão atual após correção',
       };
     }
+
     case 'connection_pool_exhaustion':
       return {
         ...base,
@@ -321,7 +358,9 @@ export class RuleBasedLlmClient implements LlmClient {
     const seq = TOOL_SEQUENCES[ctx.agent]?.(service) ?? [];
     const done = messages.filter((m) => m.role === 'tool').length;
     const next = seq[done];
+
     if (!next) return { message: { role: 'assistant' as const, content: 'Coleta concluída.' }, usage: ZERO };
+
     return {
       message: { role: 'assistant' as const, content: '', toolCalls: [{ id: `rb_${ctx.agent}_${done}`, name: next.name, args: next.args }] },
       usage: ZERO,
@@ -331,6 +370,7 @@ export class RuleBasedLlmClient implements LlmClient {
   async structured<S extends z.ZodType>(_messages: ChatMessage[], schema: S, name: string, ctx: CallContext) {
     const evidence = ctx.evidence ?? [];
     let value: unknown;
+
     if (name === 'investigation_plan') {
       value = {
         summary: 'Plano padrão do modo controlado: acionar todos os analistas.',
@@ -342,10 +382,12 @@ export class RuleBasedLlmClient implements LlmClient {
       value = rootCause(evidence);
     } else if (name === 'recovery_plan') {
       const diagnosis = ctx.meta?.diagnosis as { category: string } | undefined;
+
       value = recoveryPlan(diagnosis?.category ?? 'unknown', evidence);
     } else {
       throw new Error(`Saída estruturada não suportada no modo controlado: ${name}`);
     }
+
     return { value: schema.parse(value) as z.infer<S>, usage: ZERO };
   }
 }

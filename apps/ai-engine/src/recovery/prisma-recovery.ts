@@ -49,6 +49,7 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
         include: { investigation: { select: { incidentId: true } }, service: { select: { name: true, telemetry: true } } },
       });
       const telemetry = (p.service.telemetry ?? {}) as { prometheusJob?: string };
+
       return {
         id: p.id,
         organizationId: p.organizationId,
@@ -67,6 +68,7 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
 
     async createPendingApproval(plan, risk) {
       const existing = await prisma.approval.findFirst({ where: { recoveryPlanId: plan.id, status: 'PENDING' } });
+
       if (existing) return { approvalId: existing.id, expiresAt: existing.expiresAt.toISOString() };
       const expiresAt = new Date(Date.now() + rt.approvalTtlMinutes * 60_000);
       const approval = await prisma.$transaction(async (tx) => {
@@ -82,11 +84,14 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
             expiresAt,
           },
         });
+
         await tx.recoveryPlan.update({ where: { id: plan.id }, data: { status: 'PENDING_APPROVAL', riskLevel: risk.level } });
         await tx.investigation.update({ where: { id: plan.investigationId }, data: { status: 'AWAITING_APPROVAL' } });
         await tx.incident.update({ where: { id: plan.incidentId }, data: { status: 'AWAITING_APPROVAL' } });
+
         return a;
       });
+
       await history(plan, 'approval_requested', `Aprovação solicitada para o plano v${plan.version} (risco ${risk.level})`, {
         approvalId: approval.id,
         factors: risk.factors,
@@ -99,6 +104,7 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
         { planId: plan.id, planHash: plan.planHash, risk },
         { type: 'AGENT', id: 'recovery_planner' },
       );
+
       return { approvalId: approval.id, expiresAt: expiresAt.toISOString() };
     },
 
@@ -112,6 +118,7 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
       const member = a.decidedById
         ? await prisma.organizationMember.findUnique({ where: { organizationId_userId: { organizationId: a.organizationId, userId: a.decidedById } } })
         : null;
+
       return {
         now: new Date(),
         approval: {
@@ -176,9 +183,11 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
 
     async executeStep(step, ctx): Promise<StepResult> {
       const hub = await rt.recoveryHub(ctx.plan.organizationId);
+
       try {
         const { envelope } = await hub.call(`recovery__${step.operation}`, { ...step.params, approvalId: ctx.approvalId, planHash: ctx.planHash });
         const ok = envelope.status === 'ok';
+
         await audit(ctx.plan.organizationId, 'recovery.step', 'recovery_plan', ctx.plan.id, {
           operation: step.operation,
           params: step.params,
@@ -187,6 +196,7 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
           status: envelope.status,
           message: envelope.message ?? null,
         });
+
         return ok ? { operation: step.operation, ok, result: envelope.data } : { operation: step.operation, ok, error: envelope.message ?? envelope.status };
       } finally {
         await hub.close();
@@ -196,17 +206,22 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
     async verify(plan): Promise<VerificationResult> {
       const hub = await rt.observabilityHub(plan.organizationId, [plan.serviceName]);
       const service = await prisma.service.findUniqueOrThrow({ where: { id: plan.serviceId }, select: { healthUrl: true } });
+
       try {
         let last: VerificationResult = { passed: false, checks: [] };
+
         for (let attempt = 0; attempt < rt.verification.attempts; attempt++) {
           if (attempt > 0) await new Promise((r) => setTimeout(r, rt.verification.intervalMs));
           const checks: VerificationResult['checks'] = [];
+
           for (const c of plan.verification) {
             if (c.kind === 'health_endpoint_ok') {
               const ok = service.healthUrl && rt.healthCheck ? await rt.healthCheck(service.healthUrl) : null;
+
               checks.push({ description: c.description, kind: c.kind, passed: ok === true, observed: ok === null ? 'sem healthUrl' : ok ? 'ok' : 'falha' });
               continue;
             }
+
             const promql =
               c.kind === 'error_rate_below'
                 ? `sum(rate(http_requests_total{job="${plan.serviceName}",status=~"5..|409"}[1m])) / clamp_min(sum(rate(http_requests_total{job="${plan.serviceName}"}[1m])), 0.001)`
@@ -214,6 +229,7 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
             const { envelope } = await hub.call('observability__query_metrics', { promql });
             const value = (envelope.data as { result?: Array<{ value: number }> } | null)?.result?.[0]?.value ?? null;
             const threshold = c.kind === 'p95_latency_below_ms' ? (c.threshold ?? 1000) / 1000 : (c.threshold ?? 0.02);
+
             checks.push({
               description: c.description,
               kind: c.kind,
@@ -222,9 +238,11 @@ export function createPrismaRecoveryDeps(rt: RecoveryRuntime): RecoveryDeps {
               threshold: c.threshold,
             });
           }
+
           last = { passed: checks.length > 0 && checks.every((c) => c.passed), checks };
           if (last.passed) break;
         }
+
         return last;
       } finally {
         await hub.close();

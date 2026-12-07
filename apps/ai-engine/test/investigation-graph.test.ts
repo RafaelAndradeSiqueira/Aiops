@@ -14,6 +14,7 @@ function memoryRepo() {
   const repo: EngineRepository = {
     agentStarted: async (input) => {
       started.push(input);
+
       return `exec_${++exec}`;
     },
     agentFinished: async () => {},
@@ -27,6 +28,7 @@ function memoryRepo() {
       events.push(type);
     },
   };
+
   return { repo, started, events };
 }
 
@@ -71,6 +73,7 @@ describe('Incident Investigation Graph (estado zod + nós em fábricas)', () => 
     const out = await graph.invoke({ investigationId: 'inv_1', incident }, config);
 
     const firstRound = started.filter((s) => s.iteration === 1);
+
     expect(new Set(firstRound.map((s) => s.agent))).toEqual(new Set(['log_analyst', 'metrics_analyst', 'deployment_analyst', 'database_analyst']));
     expect(firstRound.every((s) => s.investigationId === 'inv_1' && s.objective.length > 0)).toBe(true);
 
@@ -83,6 +86,7 @@ describe('Incident Investigation Graph (estado zod + nós em fábricas)', () => 
     expect(new Set(out.evidence.map((e) => e.id)).size).toBe(out.evidence.length);
 
     const saved = await graph.getState(config);
+
     expect(saved.values.outcome).toBe('inconclusive');
     expect(saved.values.reports).toHaveLength(started.length);
   });

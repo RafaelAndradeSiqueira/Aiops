@@ -29,6 +29,7 @@ export function buildInvestigationGraph(deps: InvestigationDeps, checkpointer?: 
   const afterValidate = (state: Pick<InvestigationGraphState, 'decision' | 'iteration'>) => {
     if (state.decision === 'diagnosis') return 'recovery_planner';
     if (state.iteration < deps.maxIterations) return 'reinvestigate';
+
     return 'finalize';
   };
 

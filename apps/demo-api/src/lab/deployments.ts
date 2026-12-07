@@ -31,6 +31,7 @@ export class Deployments {
 
   async load(): Promise<void> {
     const { rows } = await this.db.query<DeploymentRow>('deployments', 'SELECT * FROM lab_deployments WHERE active ORDER BY deployed_at DESC LIMIT 1');
+
     this.setActive(rows[0]?.version ?? 'unknown', rows[0]?.commit_sha ?? 'unknown');
   }
 
@@ -49,11 +50,13 @@ export class Deployments {
     const { rows } = await this.db.query<DeploymentRow>('deployments', 'SELECT * FROM lab_deployments ORDER BY deployed_at DESC LIMIT $1', [
       Math.min(Math.max(limit, 1), 100),
     ]);
+
     return rows;
   }
 
   async get(version: string): Promise<DeploymentRow | undefined> {
     const { rows } = await this.db.query<DeploymentRow>('deployments', 'SELECT * FROM lab_deployments WHERE version = $1', [version]);
+
     return rows[0];
   }
 
@@ -76,12 +79,14 @@ export class Deployments {
 
   async rollback(targetVersion: string): Promise<DeploymentRow> {
     const target = await this.get(targetVersion);
+
     if (!target) throw new Error(`Versão ${targetVersion} não existe no histórico`);
     if (target.version === this.activeVersion) throw new Error(`Versão ${targetVersion} já está ativa`);
     await this.db.query('deployments', 'UPDATE lab_deployments SET active = false WHERE active');
     await this.db.query('deployments', 'UPDATE lab_deployments SET active = true WHERE version = $1', [targetVersion]);
     this.setActive(target.version, target.commit_sha);
     logger.info({ event: 'rollback', version: targetVersion }, `Rollback para ${targetVersion} concluído`);
+
     return target;
   }
 }

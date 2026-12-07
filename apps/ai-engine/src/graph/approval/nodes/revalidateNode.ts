@@ -5,10 +5,13 @@ export function createRevalidateNode(deps: RecoveryDeps) {
   return async (state: ApprovalGraphState): Promise<ApprovalUpdate> => {
     const snapshot = await deps.loadExecutionSnapshot(state.approvalId!);
     const auth = checkExecutionAuthorization(snapshot);
+
     if (!auth.ok) {
       await deps.markBlocked(requirePlan(state), state.approvalId!, auth.reason);
+
       return { outcome: 'blocked', reason: auth.reason };
     }
+
     return { authorizedHash: auth.planHash };
   };
 }

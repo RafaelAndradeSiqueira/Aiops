@@ -5,8 +5,10 @@ export function createContradictingNode() {
     const ok = usableEvidence(state);
     const hypotheses = state.hypotheses.map((h) => {
       const kept = h.contradictingEvidenceIds.filter((id) => ok.has(id) && !h.supportingEvidenceIds.includes(id));
+
       return { ...h, contradictingEvidenceIds: kept };
     });
+
     return { hypotheses };
   };
 }

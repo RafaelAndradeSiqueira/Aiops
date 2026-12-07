@@ -5,6 +5,7 @@ export function createDecideNode() {
   return (state: ValidationState): ValidationUpdate => {
     const top = state.hypotheses.find((h) => h.status === 'MOST_LIKELY');
     const reasons: string[] = [];
+
     if (!state.analysis.sufficientEvidence) reasons.push('Root Cause Analyst declarou evidências insuficientes');
     const conclusive = Boolean(top) && state.analysis.sufficientEvidence;
     const best = top ?? state.hypotheses[0];
@@ -19,6 +20,7 @@ export function createDecideNode() {
           conclusive,
         }
       : null;
+
     return { decision: conclusive ? 'diagnosis' : 'needs_more_investigation', diagnosis, reasons };
   };
 }

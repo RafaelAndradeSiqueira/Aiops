@@ -9,6 +9,7 @@ export function createLoadContextNode({ deps }: InvestigationRuntime) {
       llmMode: deps.llm.mode,
       model: deps.llm.model,
     });
+
     return {};
   };
 }

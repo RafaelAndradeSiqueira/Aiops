@@ -16,6 +16,7 @@ export function createReceiveNode() {
       status: 'CANDIDATE',
       droppedEvidenceIds: [],
     }));
+
     return { hypotheses };
   };
 }

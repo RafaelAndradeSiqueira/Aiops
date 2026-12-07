@@ -5,6 +5,7 @@ export function createCollectNode(runtime: InvestigationRuntime) {
   return async (state: InvestigationGraphState): Promise<InvestigationUpdate> => {
     runtime.sync(state);
     await runtime.saveUsage(state);
+
     return {};
   };
 }

@@ -40,6 +40,7 @@ export class CreateServiceDto {
     string,
     string
   >;
+
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) healthUrl?: string;
   @ApiPropertyOptional({ example: 'org/repo' }) @IsOptional() @Matches(/^[\w.-]+\/[\w.-]+$/) repository?: string;
 }
@@ -55,11 +56,13 @@ const TELEMETRY_KEYS = ['prometheusJob', 'lokiService', 'sentryProject'];
 function sanitizeTelemetry(telemetry?: Record<string, string>) {
   if (!telemetry) return undefined;
   const sanitized: Record<string, string> = {};
+
   for (const [key, value] of Object.entries(telemetry)) {
     if (!TELEMETRY_KEYS.includes(key)) throw new BadRequestException(`Chave de telemetria não suportada: ${key}`);
     if (typeof value !== 'string' || !/^[\w.-]{1,100}$/.test(value)) throw new BadRequestException(`Valor inválido para ${key}`);
     sanitized[key] = value;
   }
+
   return sanitized;
 }
 
@@ -93,14 +96,18 @@ export class ProjectsController {
     const project = await this.prisma.client.project.create({
       data: { organizationId: ctx.organizationId, name: dto.name, description: dto.description ?? null },
     });
+
     await this.audit.log(ctx, 'project.created', 'project', project.id, { name: project.name });
+
     return project;
   }
 
   @Get(':id')
   async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     const project = await this.prisma.client.project.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { services: true } });
+
     if (!project) throw new NotFoundException('Projeto não encontrado');
+
     return project;
   }
 
@@ -108,8 +115,10 @@ export class ProjectsController {
   @RequirePermission('projects:write')
   async update(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateProjectDto) {
     const { count } = await this.prisma.client.project.updateMany({ where: { id, organizationId: ctx.organizationId }, data: dto });
+
     if (!count) throw new NotFoundException('Projeto não encontrado');
     await this.audit.log(ctx, 'project.updated', 'project', id, { ...dto });
+
     return this.get(ctx, id);
   }
 
@@ -118,6 +127,7 @@ export class ProjectsController {
   @RequirePermission('projects:write')
   async remove(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     const { count } = await this.prisma.client.project.deleteMany({ where: { id, organizationId: ctx.organizationId } });
+
     if (!count) throw new NotFoundException('Projeto não encontrado');
     await this.audit.log(ctx, 'project.deleted', 'project', id);
   }
@@ -142,6 +152,7 @@ export class ServicesController {
       },
       orderBy: { name: 'asc' },
     });
+
     return services.map(({ incidents, ...service }) => ({
       ...service,
       openIncidents: incidents.length,
@@ -153,6 +164,7 @@ export class ServicesController {
   @RequirePermission('services:write')
   async create(@Ctx() ctx: RequestContext, @Body() dto: CreateServiceDto) {
     const project = await this.prisma.client.project.findFirst({ where: { id: dto.projectId, organizationId: ctx.organizationId } });
+
     if (!project) throw new NotFoundException('Projeto não encontrado');
     checkHealthUrl(dto.healthUrl);
     const service = await this.prisma.client.service.create({
@@ -167,14 +179,18 @@ export class ServicesController {
         repository: dto.repository ?? null,
       },
     });
+
     await this.audit.log(ctx, 'service.created', 'service', service.id, { name: service.name, environment: service.environment });
+
     return service;
   }
 
   @Get(':id')
   async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     const service = await this.prisma.client.service.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { project: true } });
+
     if (!service) throw new NotFoundException('Serviço não encontrado');
+
     return service;
   }
 
@@ -184,8 +200,10 @@ export class ServicesController {
     checkHealthUrl(dto.healthUrl);
     const data = { ...dto, ...(dto.telemetry ? { telemetry: sanitizeTelemetry(dto.telemetry) } : {}) };
     const { count } = await this.prisma.client.service.updateMany({ where: { id, organizationId: ctx.organizationId }, data });
+
     if (!count) throw new NotFoundException('Serviço não encontrado');
     await this.audit.log(ctx, 'service.updated', 'service', id, { fields: Object.keys(dto) });
+
     return this.get(ctx, id);
   }
 }

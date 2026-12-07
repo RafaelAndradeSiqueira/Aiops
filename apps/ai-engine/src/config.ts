@@ -25,6 +25,7 @@ export function buildModelConfig(env: LlmEnv): ModelConfig {
   const fallbacks = env.OPENROUTER_FALLBACK_MODELS.split(',')
     .map((m) => m.trim())
     .filter(Boolean);
+
   return {
     apiKey: env.OPENROUTER_API_KEY,
     baseURL: env.OPENROUTER_BASE_URL,

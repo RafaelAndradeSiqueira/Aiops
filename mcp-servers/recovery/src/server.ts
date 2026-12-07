@@ -11,6 +11,7 @@ export function createRecoveryServer(env: NodeJS.ProcessEnv = process.env, fetch
     audit('recovery', { operation, approvalId: ctx.approvalId, planHash: ctx.planHash, phase: 'executing' });
     const base = env.LAB_RECOVERY_URL.replace(/\/$/, '');
     const result = await fetchJson(`${base}${path}`, { method: 'POST', body, headers: { 'x-lab-admin-token': env.LAB_ADMIN_TOKEN }, timeoutMs: 15_000 });
+
     return { provider: 'lab-recovery', resource: operation, sourceReference: `${base}${path}`, data: result };
   };
 

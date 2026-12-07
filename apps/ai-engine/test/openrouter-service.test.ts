@@ -25,6 +25,7 @@ describe('buildModelConfig', () => {
     const cfg = buildModelConfig(
       env({ OPENROUTER_FALLBACK_MODELS: ' openai/gpt-4.1-mini, anthropic/claude-sonnet-4.5 ,,google/gemini-2.5-flash', OPENROUTER_PROVIDER_SORT: 'price' }),
     );
+
     expect(cfg.models).toEqual(['anthropic/claude-sonnet-4.5', 'openai/gpt-4.1-mini', 'google/gemini-2.5-flash']);
     expect(cfg.provider).toEqual({ sort: { by: 'price', partition: 'none' } });
     expect(cfg.structuredStrategy).toBe('provider');
@@ -43,10 +44,12 @@ describe('OpenRouterService', () => {
     );
     const llm = inner(service);
     const params = llm.invocationParams({}) as unknown as Record<string, unknown>;
+
     expect(params.model).toBe('anthropic/claude-sonnet-4.5');
     expect(params.models).toEqual(['anthropic/claude-sonnet-4.5', 'openai/gpt-4.1-mini']);
     expect(params.provider).toEqual({ sort: { by: 'throughput', partition: 'none' } });
     const client = (llm as unknown as { clientConfig: { baseURL: string; defaultHeaders: Record<string, string> } }).clientConfig;
+
     expect(client.baseURL).toBe('https://openrouter.ai/api/v1');
     expect(client.defaultHeaders).toEqual({ 'HTTP-Referer': 'http://localhost:5173', 'X-Title': 'AIOps Commander' });
   });
@@ -54,6 +57,7 @@ describe('OpenRouterService', () => {
   it('generateStructured devolve {success:false} em falha de rede, sem lançar nem vazar a chave', async () => {
     const service = new OpenRouterService({ ...buildModelConfig(env()), baseURL: 'http://127.0.0.1:9/api/v1', maxRetries: 0, timeoutMs: 3000 });
     const result = await service.generateStructured('sistema', 'usuário', z.object({ ok: z.boolean() }));
+
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error).not.toContain(FAKE_KEY);
     expect(result.usage).toEqual({ inputTokens: 0, outputTokens: 0 });
@@ -78,7 +82,9 @@ describe('OpenRouterService', () => {
         );
       });
     });
+
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+
     try {
       const port = (server.address() as AddressInfo).port;
       const service = new OpenRouterService({
@@ -88,6 +94,7 @@ describe('OpenRouterService', () => {
         structuredStrategy: strategy,
       });
       const result = await service.generateStructured('sistema', 'usuário', z.object({ ok: z.boolean() }));
+
       expect(result.success).toBe(false);
       expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 20 });
       expect(requests).toBe(1);
@@ -110,6 +117,7 @@ describe('withBudget', () => {
         throw Object.assign(new Error('Saída estruturada inválida'), { usage: { inputTokens: 300, outputTokens: 40 } });
       },
     };
+
     await expect(withBudget(failing, budget).structured([], z.object({}), 'x', { agent: 'supervisor', purpose: 'structured' })).rejects.toThrow(/inválida/);
     expect(budget.llmCalls).toBe(1);
     expect(budget.totalTokens).toBe(340);

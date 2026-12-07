@@ -17,6 +17,7 @@ function snapshot(
   const steps = [{ operation: 'rollback_deployment', params: { targetVersion: 'v1.3.2' } }];
   const planHash = computePlanHash({ organizationId: ORG, serviceId: SERVICE, environment: 'lab', planId: PLAN, planVersion: 1, steps: steps as never });
   const now = new Date('2026-12-05T12:00:00Z');
+
   return {
     now,
     approval: {
@@ -53,13 +54,16 @@ function snapshot(
 
 const denied = (s: ExecutionSnapshot) => {
   const r = checkExecutionAuthorization(s);
+
   expect(r.ok).toBe(false);
+
   return r.ok ? '' : r.reason;
 };
 
 describe('checkExecutionAuthorization (regra obrigatória antes de qualquer execução)', () => {
   it('autoriza somente o caso íntegro', () => {
     const r = checkExecutionAuthorization(snapshot());
+
     expect(r.ok).toBe(true);
   });
 
@@ -85,6 +89,7 @@ describe('checkExecutionAuthorization (regra obrigatória antes de qualquer exec
 
   it('bloqueia hash divergente (plano alterado após a aprovação)', () => {
     const tampered = snapshot({ plan: { steps: [{ operation: 'rollback_deployment', params: { targetVersion: 'v1.0.0' } }] } });
+
     expect(denied(tampered)).toMatch(/Hash/);
     expect(denied(snapshot({ approval: { planHash: 'f'.repeat(64) } }))).toMatch(/Hash do plano difere/);
   });
@@ -100,8 +105,10 @@ describe('checkExecutionAuthorization (regra obrigatória antes de qualquer exec
 
   it('bloqueia operação fora do catálogo fechado (ex.: shell ou SQL livre)', () => {
     const steps = [{ operation: 'run_shell', params: { cmd: 'rm -rf /' } }];
+
     expect(denied(snapshot({ plan: { steps } }))).toMatch(/catálogo/);
     const sql = [{ operation: 'disable_feature_flag', params: { flag: "x'; DROP TABLE users; --" } }];
+
     expect(denied(snapshot({ plan: { steps: sql } }))).toMatch(/catálogo/);
   });
 
@@ -121,6 +128,7 @@ describe('checkExecutionAuthorization (regra obrigatória antes de qualquer exec
       steps: [{ operation: 'reset_connection_pool', params: {} }] as never,
     };
     const h = computePlanHash(base);
+
     expect(computePlanHash({ ...base, environment: 'production' })).not.toBe(h);
     expect(computePlanHash({ ...base, organizationId: OTHER_ORG })).not.toBe(h);
     expect(computePlanHash({ ...base, planVersion: 2 })).not.toBe(h);

@@ -31,5 +31,6 @@ export function buildValidationGraph() {
 
 export async function validateRootCause(analysis: RootCauseAnalysis, evidence: EvidenceRef[]) {
   const out = await buildValidationGraph().invoke({ analysis, evidence, hypotheses: [], diagnosis: null });
+
   return { hypotheses: out.hypotheses, decision: out.decision ?? 'needs_more_investigation', diagnosis: out.diagnosis, reasons: out.reasons };
 }

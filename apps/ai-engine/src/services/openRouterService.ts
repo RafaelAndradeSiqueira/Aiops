@@ -60,11 +60,13 @@ export class OpenRouterService {
       handleLLMEnd(output: LLMResult) {
         for (const gen of output.generations.flat() as Array<Partial<ChatGeneration>>) {
           const u = gen.message && AIMessage.isInstance(gen.message) ? gen.message.usage_metadata : undefined;
+
           usage.inputTokens += u?.input_tokens ?? 0;
           usage.outputTokens += u?.output_tokens ?? 0;
         }
       },
     };
+
     try {
       const domainSchema: z.ZodType = schema;
       const runConfig = {
@@ -83,13 +85,16 @@ export class OpenRouterService {
             }).invoke({ messages }, runConfig)
           : await createAgent({ model: this.llmClient, tools: [], responseFormat: providerStrategy(domainSchema) }).invoke({ messages }, runConfig);
       const parsed = schema.safeParse(data.structuredResponse);
+
       if (!parsed.success) {
         const issues = parsed.error.issues
           .slice(0, 5)
           .map((i) => `${i.path.join('.')}: ${i.message}`)
           .join('; ');
+
         return { success: false, error: `Saída estruturada inválida: ${issues}`, usage };
       }
+
       return { success: true, data: parsed.data as z.infer<S>, usage };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Unknown error', usage };
@@ -103,6 +108,7 @@ export class OpenRouterService {
         )
       : this.llmClient;
     const message = (await bound.invoke(messages, { runName: options?.runName, tags: options?.tags, metadata: options?.metadata })) as AIMessage;
+
     return { message, usage: { inputTokens: message.usage_metadata?.input_tokens ?? 0, outputTokens: message.usage_metadata?.output_tokens ?? 0 } };
   }
 }

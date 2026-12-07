@@ -21,12 +21,15 @@ export function initTelemetry(serviceName: string, endpoint = process.env.OTEL_E
       }),
     ],
   });
+
   sdk.start();
+
   return { enabled: true, shutdown: () => sdk.shutdown() };
 }
 
 export function currentTraceId(): string | undefined {
   const span: Span | undefined = trace.getActiveSpan();
   const id = span?.spanContext().traceId;
+
   return id && id !== '00000000000000000000000000000000' ? id : undefined;
 }

@@ -7,5 +7,6 @@ import type { LlmClient } from './types.js';
 export function createLlmClient(env: LlmEnv): LlmClient {
   configureLangSmith(env);
   if (env.LLM_MODE === 'rule-based') return new RuleBasedLlmClient();
+
   return new OpenRouterLlmClient(buildModelConfig(env));
 }

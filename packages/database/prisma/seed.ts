@@ -6,11 +6,13 @@ config({ path: '../../.env', quiet: true });
 
 const prisma = createPrismaClient();
 const key = process.env.ENCRYPTION_KEY;
+
 if (!key) throw new Error('ENCRYPTION_KEY não configurada');
 const password = process.env.SEED_PASSWORD ?? 'aiops-lab-2026';
 
 async function user(email: string, name: string) {
   const passwordHash = await bcrypt.hash(password, 10);
+
   return prisma.user.upsert({ where: { email }, create: { email, name, passwordHash }, update: {} });
 }
 
@@ -31,6 +33,7 @@ async function integration(
   secrets?: Record<string, string>,
 ) {
   const secretsEncrypted = secrets ? encryptJson(secrets, key!) : null;
+
   await prisma.integration.upsert({
     where: { organizationId_name: { organizationId, name } },
     create: { organizationId, projectId, provider, name, config: cfg, secretsEncrypted, status: 'UNKNOWN' },
@@ -47,6 +50,7 @@ async function main() {
   const responder = await user('responder@aiops.local', 'Renata Responder');
   const viewer = await user('viewer@aiops.local', 'Vítor Viewer');
   const outsider = await user('outsider@outra.local', 'Otto Outsider');
+
   await member(lab.id, owner.id, 'OWNER');
   await member(lab.id, admin.id, 'ADMIN');
   await member(lab.id, responder.id, 'RESPONDER');
@@ -59,6 +63,7 @@ async function main() {
     update: {},
   });
   const demoUrl = process.env.DEMO_API_URL ?? 'http://localhost:4000';
+
   await prisma.service.upsert({
     where: { projectId_name_environment: { projectId: project.id, name: 'demo-api', environment: 'lab' } },
     create: {

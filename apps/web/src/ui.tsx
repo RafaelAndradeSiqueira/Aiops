@@ -13,6 +13,7 @@ export function ModeBadge({ mode, model }: { mode: string; model?: string | null
         modo controlado (sem LLM)
       </span>
     );
+
   return <span className="badge badge-mode-llm">LLM · {model ?? mode}</span>;
 }
 
@@ -32,6 +33,7 @@ export function Card({ title, actions, children }: { title?: ReactNode; actions?
 
 export function Loading({ error }: { error?: unknown }) {
   if (error) return <p className="error">Erro: {(error as Error).message}</p>;
+
   return <p className="muted">Carregando…</p>;
 }
 

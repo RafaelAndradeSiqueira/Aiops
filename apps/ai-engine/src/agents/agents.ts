@@ -35,6 +35,7 @@ export async function structuredWithRetry<S extends z.ZodType>(
         content: `Sua resposta anterior foi rejeitada pela validação: ${(err as Error).message.slice(0, 600)}. Responda novamente respeitando estritamente o schema.`,
       },
     ];
+
     return (await llm.structured(retry, schema, name, ctx)).value;
   }
 }
@@ -80,11 +81,15 @@ export async function runInvestigator(
 
   for (let round = 0; round < deps.maxToolCalls + 1; round++) {
     const { message } = await deps.llm.chat(messages, tools, ctx('tools'));
+
     messages.push(message);
     const calls = message.toolCalls ?? [];
+
     if (calls.length === 0) break;
+
     for (const call of calls) {
       let content: string;
+
       if (toolCalls.length >= deps.maxToolCalls) {
         content = 'Limite de chamadas de ferramentas atingido. Encerre a coleta e resuma.';
       } else if (!allowlist.includes(call.name) || !deps.hub.has(call.name)) {
@@ -92,9 +97,11 @@ export async function runInvestigator(
         toolCalls.push({ tool: call.name, args: call.args, status: 'denied', evidenceId: null, durationMs: 0 });
       } else {
         deps.budget.toolCalls += 1;
+
         try {
           const { envelope, durationMs } = await deps.hub.call(call.name, call.args);
           const ev = deps.registry.register(agent, call.name, envelope, deps.integrationIds);
+
           collected.push(ev);
           const log: ToolCallLog = {
             tool: call.name,
@@ -104,6 +111,7 @@ export async function runInvestigator(
             durationMs,
             ...(envelope.message ? { error: envelope.message } : {}),
           };
+
           toolCalls.push(log);
           await deps.onEvidence?.(ev);
           await deps.onToolCall?.(log);
@@ -117,26 +125,32 @@ export async function runInvestigator(
             durationMs: 0,
             error: (err as Error).message.slice(0, 300),
           };
+
           toolCalls.push(log);
           await deps.onToolCall?.(log);
           content = `Falha ao executar a ferramenta: ${log.error}`;
         }
       }
+
       messages.push({ role: 'tool', toolCallId: call.id, content });
     }
   }
 
   const usableIds = collected.filter((e) => e.status === 'ok').map((e) => e.id);
+
   messages.push({ role: 'user', content: investigatorPrompt.getFinalReportPrompt(agent, usableIds) });
   const raw = await structuredWithRetry(deps.llm, messages, investigatorPrompt.AgentResultSchema, 'agent_result', ctx('structured'));
   const dropped: string[] = [];
   const findings = raw.findings.filter((f) => {
     const valid = f.evidenceIds.filter((id) => deps.registry.isUsable(id));
+
     dropped.push(...f.evidenceIds.filter((id) => !deps.registry.isUsable(id)));
     f.evidenceIds = valid;
+
     return valid.length > 0;
   });
   const result: AgentResult = { ...raw, agentName: agent, findings, status: findings.length === 0 && raw.status === 'completed' ? 'partial' : raw.status };
+
   return { result, toolCalls, evidence: collected, droppedEvidenceRefs: dropped };
 }
 
@@ -155,15 +169,18 @@ export async function planInvestigation(llm: LlmClient, incident: IncidentContex
 
 export function digestReports(reports: AgentResult[], registry: EvidenceRegistry): string {
   const lines: string[] = [];
+
   for (const r of reports) {
     lines.push(`## ${r.agentName} (${r.status})\nResumo: ${r.summary}`);
     for (const f of r.findings) lines.push(`- [${f.severity}, conf ${f.confidence}] ${f.title}: ${f.description} (evidências: ${f.evidenceIds.join(', ')})`);
     if (r.suggestedNextSteps.length) lines.push(`Próximos passos sugeridos: ${r.suggestedNextSteps.join('; ')}`);
   }
+
   const evidenceIndex = registry
     .all()
     .map((e) => `${e.id} | ${e.agent} | ${e.tool} | ${e.status} | ${e.resource}`)
     .join('\n');
+
   return `${lines.join('\n')}\n\nÍndice de evidências (id | agente | ferramenta | status | recurso):\n${evidenceIndex}`;
 }
 
@@ -179,6 +196,7 @@ export async function analyzeRootCause(
     .filter((e) => e.status === 'ok')
     .map((e) => formatEvidenceForLlm(e, 2500))
     .join('\n\n');
+
   return structuredWithRetry(
     llm,
     [
@@ -210,6 +228,7 @@ export async function planRecovery(
     .filter((e) => e.status === 'ok' && e.tool.startsWith('deployment__'))
     .map((e) => formatEvidenceForLlm(e, 3000))
     .join('\n\n');
+
   return structuredWithRetry(
     llm,
     [

@@ -34,10 +34,13 @@ export class LokiProvider implements LogsProvider {
 
   async query(p: { service: string; contains?: string; level?: string; start: Date; end: Date; limit: number; direction?: 'backward' | 'forward' }) {
     const selector = [`service="${escape(p.service)}"`];
+
     if (p.level) selector.push(`level="${escape(p.level)}"`);
     let logql = `{${selector.join(',')}}`;
+
     if (p.contains) logql += ` |= "${escape(p.contains)}"`;
     const url = new URL('/loki/api/v1/query_range', this.baseUrl);
+
     url.searchParams.set('query', logql);
     url.searchParams.set('start', `${p.start.getTime()}000000`);
     url.searchParams.set('end', `${p.end.getTime()}000000`);
@@ -47,10 +50,13 @@ export class LokiProvider implements LogsProvider {
       headers: this.tenant ? { 'X-Scope-OrgID': this.tenant } : undefined,
     });
     const lines: LogLine[] = [];
+
     for (const s of res.data.result) {
       for (const [ns, raw] of s.values) lines.push(parseLine(ns, raw, s.stream));
     }
+
     lines.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+
     return lines.slice(0, p.limit);
   }
 }
@@ -62,6 +68,7 @@ function escape(v: string) {
 function clip(v: unknown): unknown {
   if (typeof v === 'string') return v.length > MAX_FIELD ? `${v.slice(0, MAX_FIELD)}…` : v;
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clip(x)]));
+
   return v;
 }
 
@@ -69,13 +76,18 @@ export function parseLine(ns: string, raw: string, stream: Record<string, string
   const timestamp = new Date(Number(BigInt(ns) / 1_000_000n)).toISOString();
   let fields: Record<string, unknown> = {};
   let message = raw;
+
   try {
     const obj = JSON.parse(raw) as Record<string, unknown>;
+
     message = typeof obj.msg === 'string' ? obj.msg : raw;
     const { msg: _m, time: _t, level: _l, ...rest } = obj;
+
     fields = clip(rest) as Record<string, unknown>;
   } catch {}
+
   const level = stream.level ?? stream.detected_level ?? 'unknown';
+
   return {
     timestamp,
     level: LEVELS[level] ?? level,
@@ -94,11 +106,14 @@ export function fingerprint(message: string): string {
 
 export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?: LogsProvider): McpServer {
   const server = new McpServer({ name: 'aiops-logs', version: '0.1.0' });
+
   const getProvider = (): LogsProvider => {
     if (provider) return provider;
     if (!env.LOKI_URL) throw new NotConfiguredError('Integração Loki não configurada (LOKI_URL ausente)');
+
     return new LokiProvider(env.LOKI_URL, env.LOKI_TENANT);
   };
+
   const exploreRef = (p: LogsProvider, service: string, start: Date, end: Date) =>
     `${p.baseUrl.replace(/\/$/, '')}/loki/api/v1/query_range?query=${encodeURIComponent(`{service="${service}"}`)}&start=${start.toISOString()}&end=${end.toISOString()}`;
 
@@ -120,6 +135,7 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
       const p = getProvider();
       const { start, end } = windowFrom(a, 30);
       const lines = await p.query({ service: a.service, contains: a.contains, level: a.level, start, end, limit: a.limit });
+
       return {
         provider: p.name,
         resource: `logs:${a.service}`,
@@ -147,7 +163,9 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
       const start = new Date(t - a.beforeSeconds * 1000);
       const end = new Date(t + Math.max(a.afterSeconds, 1) * 1000);
       const lines = await p.query({ service: a.service, start, end, limit: a.limit, direction: 'forward' });
+
       lines.sort((x, y) => (x.timestamp < y.timestamp ? -1 : 1));
+
       return { provider: p.name, resource: `logs:${a.service}`, sourceReference: exploreRef(p, a.service, start, end), data: { around: a.timestamp, lines } };
     },
   });
@@ -170,6 +188,7 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
         p.query({ service, level: 'error', start: prevStart, end: start, limit: 1000 }),
       ]);
       const prevCounts = new Map<string, number>();
+
       for (const l of prev) prevCounts.set(fingerprint(l.message), (prevCounts.get(fingerprint(l.message)) ?? 0) + 1);
       const groups = new Map<
         string,
@@ -185,6 +204,7 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
           errorCode?: string;
         }
       >();
+
       for (const l of cur) {
         const fp = fingerprint(l.message);
         const g = groups.get(fp) ?? {
@@ -195,21 +215,26 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
           sampleMessage: l.message,
           routes: new Set<string>(),
         };
+
         g.count += 1;
         if (l.timestamp < g.firstSeen) g.firstSeen = l.timestamp;
         if (l.timestamp > g.lastSeen) g.lastSeen = l.timestamp;
         const http = l.fields.http as { route?: string } | undefined;
+
         if (http?.route) g.routes.add(http.route);
         const error = l.fields.error as { stack?: string; type?: string; code?: string } | undefined;
+
         if (error?.stack && !g.sampleStack) g.sampleStack = String(error.stack).split('\n').slice(0, 8).join('\n');
         if (error?.type) g.errorType = error.type;
         if (error?.code) g.errorCode = error.code;
         groups.set(fp, g);
       }
+
       const result = [...groups.values()]
         .sort((a, b) => b.count - a.count)
         .slice(0, 15)
         .map((g) => ({ ...g, routes: [...g.routes], previousWindowCount: prevCounts.get(g.fingerprint) ?? 0 }));
+
       return {
         provider: p.name,
         resource: `errors:${service}`,

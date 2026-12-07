@@ -9,6 +9,7 @@ export function createFinalizeNode(runtime: InvestigationRuntime) {
       'Investigação inconclusiva: evidências insuficientes para um diagnóstico confiável.',
     );
     await runtime.saveUsage(state);
+
     return { outcome: 'inconclusive' };
   };
 }
