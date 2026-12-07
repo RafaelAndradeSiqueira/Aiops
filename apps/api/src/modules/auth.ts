@@ -40,7 +40,7 @@ export class AuthController {
     return {
       accessToken: await this.jwt.signAsync({ sub: user.id, email: user.email }),
       user: { id: user.id, email: user.email, name: user.name },
-      organizations: memberships.map((m) => ({ ...m.organization, role: m.role })),
+      organizations: memberships.map((membership) => ({ ...membership.organization, role: membership.role })),
     };
   }
 
@@ -68,17 +68,17 @@ export class AuthController {
     const passwordHash = await bcrypt.hash(dto.password, 12);
     const user = await this.prisma.client.$transaction(async (tx) => {
       const created = await tx.user.create({ data: { email, name: dto.name, passwordHash } });
-      const org = await tx.organization.create({ data: { name: dto.organizationName, slug: dto.organizationSlug } });
+      const organization = await tx.organization.create({ data: { name: dto.organizationName, slug: dto.organizationSlug } });
 
-      await tx.organizationMember.create({ data: { organizationId: org.id, userId: created.id, role: 'OWNER' } });
+      await tx.organizationMember.create({ data: { organizationId: organization.id, userId: created.id, role: 'OWNER' } });
       await tx.auditLog.create({
         data: {
-          organizationId: org.id,
+          organizationId: organization.id,
           actorType: 'USER',
           actorId: created.id,
           action: 'organization.created',
           resourceType: 'organization',
-          resourceId: org.id,
+          resourceId: organization.id,
         },
       });
 

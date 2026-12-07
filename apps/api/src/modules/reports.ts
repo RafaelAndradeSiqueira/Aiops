@@ -21,73 +21,81 @@ export class ReportsController {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   @Get('dashboard')
-  async dashboard(@Ctx() ctx: RequestContext) {
-    const org = ctx.organizationId;
-    const db = this.prisma.client;
+  async dashboard(@Ctx() requestContext: RequestContext) {
+    const organization = requestContext.organizationId;
+    const database = this.prisma.client;
     const [byStatus, bySeverity, open, pendingApprovals, investigations, resolved, recent] = await Promise.all([
-      db.incident.groupBy({ by: ['status'], where: { organizationId: org }, _count: true }),
-      db.incident.groupBy({ by: ['severity'], where: { organizationId: org, status: { notIn: ['RESOLVED', 'CLOSED'] } }, _count: true }),
-      db.incident.count({ where: { organizationId: org, status: { notIn: ['RESOLVED', 'CLOSED'] } } }),
-      db.approval.count({ where: { organizationId: org, status: 'PENDING', expiresAt: { gt: new Date() } } }),
-      db.investigation.findMany({
-        where: { organizationId: org, completedAt: { not: null }, startedAt: { not: null } },
+      database.incident.groupBy({ by: ['status'], where: { organizationId: organization }, _count: true }),
+      database.incident.groupBy({ by: ['severity'], where: { organizationId: organization, status: { notIn: ['RESOLVED', 'CLOSED'] } }, _count: true }),
+      database.incident.count({ where: { organizationId: organization, status: { notIn: ['RESOLVED', 'CLOSED'] } } }),
+      database.approval.count({ where: { organizationId: organization, status: 'PENDING', expiresAt: { gt: new Date() } } }),
+      database.investigation.findMany({
+        where: { organizationId: organization, completedAt: { not: null }, startedAt: { not: null } },
         select: { startedAt: true, completedAt: true, llmCalls: true, toolCalls: true, totalTokens: true, costUsd: true, llmMode: true },
         orderBy: { completedAt: 'desc' },
         take: 200,
       }),
-      db.incident.findMany({
-        where: { organizationId: org, resolvedAt: { not: null } },
+      database.incident.findMany({
+        where: { organizationId: organization, resolvedAt: { not: null } },
         select: { detectedAt: true, resolvedAt: true },
         orderBy: { resolvedAt: 'desc' },
         take: 200,
       }),
-      db.incident.findMany({ where: { organizationId: org }, orderBy: { detectedAt: 'desc' }, take: 8, include: { service: { select: { name: true } } } }),
+      database.incident.findMany({
+        where: { organizationId: organization },
+        orderBy: { detectedAt: 'desc' },
+        take: 8,
+        include: { service: { select: { name: true } } },
+      }),
     ]);
-    const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+    const avg = (values: number[]) => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null);
 
     return {
       incidents: {
         open,
-        byStatus: Object.fromEntries(byStatus.map((r) => [r.status, r._count])),
-        openBySeverity: Object.fromEntries(bySeverity.map((r) => [r.severity, r._count])),
+        byStatus: Object.fromEntries(byStatus.map((group) => [group.status, group._count])),
+        openBySeverity: Object.fromEntries(bySeverity.map((group) => [group.severity, group._count])),
       },
       pendingApprovals,
       investigations: {
         completed: investigations.length,
-        avgDurationSeconds: avg(investigations.map((i) => (i.completedAt!.getTime() - i.startedAt!.getTime()) / 1000)),
-        avgToolCalls: avg(investigations.map((i) => i.toolCalls)),
-        avgLlmCalls: avg(investigations.map((i) => i.llmCalls)),
-        totalTokens: investigations.reduce((a, i) => a + i.totalTokens, 0),
-        estimatedCostUsd: investigations.reduce((a, i) => a + Number(i.costUsd), 0),
-        byLlmMode: investigations.reduce<Record<string, number>>((acc, i) => ({ ...acc, [i.llmMode]: (acc[i.llmMode] ?? 0) + 1 }), {}),
+        avgDurationSeconds: avg(investigations.map((investigation) => (investigation.completedAt!.getTime() - investigation.startedAt!.getTime()) / 1000)),
+        avgToolCalls: avg(investigations.map((investigation) => investigation.toolCalls)),
+        avgLlmCalls: avg(investigations.map((investigation) => investigation.llmCalls)),
+        totalTokens: investigations.reduce((total, investigation) => total + investigation.totalTokens, 0),
+        estimatedCostUsd: investigations.reduce((total, investigation) => total + Number(investigation.costUsd), 0),
+        byLlmMode: investigations.reduce<Record<string, number>>(
+          (countByMode, investigation) => ({ ...countByMode, [investigation.llmMode]: (countByMode[investigation.llmMode] ?? 0) + 1 }),
+          {},
+        ),
       },
-      mttrMinutes: avg(resolved.map((r) => (r.resolvedAt!.getTime() - r.detectedAt.getTime()) / 60000)),
+      mttrMinutes: avg(resolved.map((incident) => (incident.resolvedAt!.getTime() - incident.detectedAt.getTime()) / 60000)),
       recentIncidents: recent,
     };
   }
 
   @Get('incidents/:id')
   async incident(
-    @Ctx() ctx: RequestContext,
+    @Ctx() requestContext: RequestContext,
     @Param('id', ParseUUIDPipe) id: string,
     @Query('format') format: string | undefined,
-    @Res({ passthrough: true }) res: Response,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    const report = await loadIncidentReport(this.prisma, ctx.organizationId, id);
+    const report = await loadIncidentReport(this.prisma, requestContext.organizationId, id);
 
     if (format !== 'markdown') return report;
-    res.setHeader('content-type', 'text/markdown; charset=utf-8');
+    response.setHeader('content-type', 'text/markdown; charset=utf-8');
 
     return toMarkdown(report);
   }
 }
 
 async function loadIncidentReport(prisma: PrismaService, organizationId: string, id: string) {
-  const db = prisma.client;
-  const incident = await db.incident.findFirst({ where: { id, organizationId }, include: { service: true, history: { orderBy: { createdAt: 'asc' } } } });
+  const database = prisma.client;
+  const incident = await database.incident.findFirst({ where: { id, organizationId }, include: { service: true, history: { orderBy: { createdAt: 'asc' } } } });
 
   if (!incident) throw new NotFoundException('Incidente não encontrado');
-  const investigations = await db.investigation.findMany({
+  const investigations = await database.investigation.findMany({
     where: { incidentId: id, organizationId },
     orderBy: { createdAt: 'asc' },
     include: {
@@ -98,12 +106,13 @@ async function loadIncidentReport(prisma: PrismaService, organizationId: string,
   });
   const evidenceIds = new Set<string>();
 
-  for (const inv of investigations) {
-    for (const e of (inv.diagnosis as Diagnosis | null)?.evidenceIds ?? []) evidenceIds.add(e);
-    for (const h of inv.hypotheses) h.supportingEvidenceIds.concat(h.contradictingEvidenceIds).forEach((e) => evidenceIds.add(e));
+  for (const investigation of investigations) {
+    for (const evidenceId of (investigation.diagnosis as Diagnosis | null)?.evidenceIds ?? []) evidenceIds.add(evidenceId);
+    for (const hypothesis of investigation.hypotheses)
+      hypothesis.supportingEvidenceIds.concat(hypothesis.contradictingEvidenceIds).forEach((evidenceId) => evidenceIds.add(evidenceId));
   }
 
-  const evidences = await db.evidence.findMany({
+  const evidences = await database.evidence.findMany({
     where: { id: { in: [...evidenceIds] }, organizationId },
     select: { id: true, provider: true, resource: true, type: true, timestamp: true, sourceReference: true, content: true },
   });
@@ -129,15 +138,15 @@ function toMarkdown(report: Awaited<ReturnType<typeof loadIncidentReport>>): str
     '',
   ];
 
-  for (const inv of report.investigations) {
-    const diagnosis = inv.diagnosis as Diagnosis | null;
+  for (const investigation of report.investigations) {
+    const diagnosis = investigation.diagnosis as Diagnosis | null;
 
     lines.push(
-      `## Investigação ${inv.id}`,
+      `## Investigação ${investigation.id}`,
       '',
-      `- Modo: ${inv.llmMode}${inv.model ? ` (${inv.model})` : ''}${inv.llmMode === 'rule-based' ? ' — modo controlado determinístico, sem LLM' : ''}`,
-      `- Status: ${inv.status}`,
-      `- Iterações: ${inv.iterations} · chamadas LLM: ${inv.llmCalls} · ferramentas: ${inv.toolCalls} · tokens: ${inv.totalTokens}`,
+      `- Modo: ${investigation.llmMode}${investigation.model ? ` (${investigation.model})` : ''}${investigation.llmMode === 'rule-based' ? ' — modo controlado determinístico, sem LLM' : ''}`,
+      `- Status: ${investigation.status}`,
+      `- Iterações: ${investigation.iterations} · chamadas LLM: ${investigation.llmCalls} · ferramentas: ${investigation.toolCalls} · tokens: ${investigation.totalTokens}`,
       '',
     );
 
@@ -152,43 +161,48 @@ function toMarkdown(report: Awaited<ReturnType<typeof loadIncidentReport>>): str
         `Evidências: ${(diagnosis.evidenceIds ?? []).join(', ') || '—'}`,
         '',
       );
-      if (diagnosis.limitations?.length) lines.push('Limitações:', ...diagnosis.limitations.map((l) => `- ${l}`), '');
+      if (diagnosis.limitations?.length) lines.push('Limitações:', ...diagnosis.limitations.map((limitation) => `- ${limitation}`), '');
     }
 
-    if (inv.hypotheses.length) {
+    if (investigation.hypotheses.length) {
       lines.push('### Hipóteses', '', '| # | Hipótese | Categoria | Score | Status |', '|---|---|---|---|---|');
-      for (const h of inv.hypotheses) lines.push(`| ${h.rank} | ${h.title} | ${h.category} | ${h.score.toFixed(2)} | ${h.status} |`);
+      for (const hypothesis of investigation.hypotheses)
+        lines.push(`| ${hypothesis.rank} | ${hypothesis.title} | ${hypothesis.category} | ${hypothesis.score.toFixed(2)} | ${hypothesis.status} |`);
       lines.push('');
     }
 
-    for (const p of inv.recoveryPlans) {
+    for (const plan of investigation.recoveryPlans) {
       lines.push(
-        `### Plano de recuperação v${p.version} — ${p.status}`,
+        `### Plano de recuperação v${plan.version} — ${plan.status}`,
         '',
-        p.summary,
+        plan.summary,
         '',
-        `Hash: \`${p.planHash}\``,
+        `Hash: \`${plan.planHash}\``,
         '',
-        ...(p.steps as Array<{ operation: string; params: unknown }>).map((s, n) => `${n + 1}. \`${s.operation}\` ${JSON.stringify(s.params)}`),
+        ...(plan.steps as Array<{ operation: string; params: unknown }>).map(
+          (step, index) => `${index + 1}. \`${step.operation}\` ${JSON.stringify(step.params)}`,
+        ),
         '',
       );
-      for (const a of p.approvals)
+      for (const approval of plan.approvals)
         lines.push(
-          `- Aprovação ${a.id}: ${a.status}${a.decidedAt ? ` em ${new Date(a.decidedAt).toISOString()}` : ''}${a.invalidReason ? ` — ${a.invalidReason}` : ''}`,
+          `- Aprovação ${approval.id}: ${approval.status}${approval.decidedAt ? ` em ${new Date(approval.decidedAt).toISOString()}` : ''}${approval.invalidReason ? ` — ${approval.invalidReason}` : ''}`,
         );
-      if (p.executionResult) lines.push('', '```json', JSON.stringify(p.executionResult, null, 2), '```');
+      if (plan.executionResult) lines.push('', '```json', JSON.stringify(plan.executionResult, null, 2), '```');
       lines.push('');
     }
   }
 
   if (report.evidences.length) {
     lines.push('## Evidências citadas', '', '| ID | Fonte | Recurso | Tipo | Referência |', '|---|---|---|---|---|');
-    for (const e of report.evidences)
-      lines.push(`| ${e.id} | ${e.provider} | ${e.resource} | ${e.type} | ${String(e.sourceReference).replace(/\|/g, '\\|')} |`);
+    for (const evidence of report.evidences)
+      lines.push(
+        `| ${evidence.id} | ${evidence.provider} | ${evidence.resource} | ${evidence.type} | ${String(evidence.sourceReference).replace(/\|/g, '\\|')} |`,
+      );
     lines.push('');
   }
 
-  lines.push('## Linha do tempo', '', ...report.incident.history.map((h) => `- ${new Date(h.createdAt).toISOString()} — ${h.message}`), '');
+  lines.push('## Linha do tempo', '', ...report.incident.history.map((entry) => `- ${new Date(entry.createdAt).toISOString()} — ${entry.message}`), '');
 
   return lines.join('\n');
 }

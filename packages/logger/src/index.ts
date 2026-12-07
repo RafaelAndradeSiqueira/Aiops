@@ -31,14 +31,14 @@ export interface CreateLoggerOptions {
   transport?: LoggerOptions['transport'];
 }
 
-export function createLogger(opts: CreateLoggerOptions): Logger {
+export function createLogger(options: CreateLoggerOptions): Logger {
   return pino({
-    name: opts.name,
-    level: opts.level ?? process.env.LOG_LEVEL ?? 'info',
-    base: { service: opts.name, ...opts.base },
+    name: options.name,
+    level: options.level ?? process.env.LOG_LEVEL ?? 'info',
+    base: { service: options.name, ...options.base },
     timestamp: pino.stdTimeFunctions.isoTime,
     redact: { paths: REDACT_PATHS, censor: '[REDACTED]' },
-    ...(opts.transport ? { transport: opts.transport } : {}),
+    ...(options.transport ? { transport: options.transport } : {}),
   });
 }
 

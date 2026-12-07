@@ -56,7 +56,7 @@ export interface EngineRepository {
     executionId: string,
     input: { status: 'COMPLETED' | 'PARTIAL' | 'FAILED'; result?: AgentResult; toolCalls: ToolCallLog[]; tokens: number; error?: string },
   ): Promise<void>;
-  saveEvidence(investigationId: string, executionId: string | null, e: EvidenceRecord): Promise<void>;
+  saveEvidence(investigationId: string, executionId: string | null, evidence: EvidenceRecord): Promise<void>;
   savePlan(investigationId: string, plan: unknown): Promise<void>;
   saveHypotheses(investigationId: string, iteration: number, hyps: RankedHypothesis[]): Promise<void>;
   saveDiagnosis(investigationId: string, diagnosis: Diagnosis | null, summary: string): Promise<void>;

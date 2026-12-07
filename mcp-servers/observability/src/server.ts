@@ -8,10 +8,9 @@ export interface MetricsProvider {
   baseUrl: string;
 }
 
-interface PromResponse<T> {
-  status: string;
-  data: { resultType: string; result: T[] };
-  error?: string;
+interface PromData<T> {
+  resultType: string;
+  result: T[];
 }
 
 export class PrometheusProvider implements MetricsProvider {
@@ -21,52 +20,49 @@ export class PrometheusProvider implements MetricsProvider {
     private readonly token?: string,
   ) {}
 
-  private headers() {
-    return this.token ? { authorization: `Bearer ${this.token}` } : undefined;
+  private async request<T>(path: string, params: Record<string, string>, failure: string): Promise<T> {
+    const url = new URL(path, this.baseUrl);
+
+    for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+    const response = await httpJson<{ status: string; data: T; error?: string }>(url.toString(), {
+      headers: this.token ? { authorization: `Bearer ${this.token}` } : undefined,
+    });
+
+    if (response.status !== 'success') throw new Error(response.error ?? failure);
+
+    return response.data;
   }
 
   async instant(query: string, at?: Date) {
-    const url = new URL('/api/v1/query', this.baseUrl);
+    const data = await this.request<PromData<{ metric: Record<string, string>; value: [number, string] }>>(
+      '/api/v1/query',
+      { query, ...(at ? { time: toUnixSeconds(at) } : {}) },
+      'Falha na consulta ao Prometheus',
+    );
 
-    url.searchParams.set('query', query);
-    if (at) url.searchParams.set('time', (at.getTime() / 1000).toString());
-    const res = await httpJson<PromResponse<{ metric: Record<string, string>; value: [number, string] }>>(url.toString(), { headers: this.headers() });
-
-    if (res.status !== 'success') throw new Error(res.error ?? 'Falha na consulta ao Prometheus');
-
-    return res.data.result.map((r) => ({ labels: r.metric, value: Number(r.value[1]) }));
+    return data.result.map((sample) => ({ labels: sample.metric, value: Number(sample.value[1]) }));
   }
 
-  async parse(query: string) {
-    const url = new URL('/api/v1/parse_query', this.baseUrl);
-
-    url.searchParams.set('query', query);
-    const res = await httpJson<{ status: string; data: unknown; error?: string }>(url.toString(), { headers: this.headers() });
-
-    if (res.status !== 'success') throw new Error(res.error ?? 'Consulta PromQL inválida');
-
-    return res.data;
+  parse(query: string) {
+    return this.request<unknown>('/api/v1/parse_query', { query }, 'Consulta PromQL inválida');
   }
 
   async range(query: string, start: Date, end: Date, stepSeconds: number) {
-    const url = new URL('/api/v1/query_range', this.baseUrl);
+    const data = await this.request<PromData<{ metric: Record<string, string>; values: Array<[number, string]> }>>(
+      '/api/v1/query_range',
+      { query, start: toUnixSeconds(start), end: toUnixSeconds(end), step: `${stepSeconds}s` },
+      'Falha na consulta ao Prometheus',
+    );
 
-    url.searchParams.set('query', query);
-    url.searchParams.set('start', (start.getTime() / 1000).toString());
-    url.searchParams.set('end', (end.getTime() / 1000).toString());
-    url.searchParams.set('step', `${stepSeconds}s`);
-    const res = await httpJson<PromResponse<{ metric: Record<string, string>; values: Array<[number, string]> }>>(url.toString(), { headers: this.headers() });
-
-    if (res.status !== 'success') throw new Error(res.error ?? 'Falha na consulta ao Prometheus');
-
-    return res.data.result.map((r) => ({
-      labels: r.metric,
-      points: r.values.map(([t, v]) => [new Date(t * 1000).toISOString(), round(Number(v))] as [string, number]),
+    return data.result.map((series) => ({
+      labels: series.metric,
+      points: series.values.map(([timestamp, value]) => [new Date(timestamp * 1000).toISOString(), round(Number(value))] as [string, number]),
     }));
   }
 }
 
-const round = (v: number) => (Number.isFinite(v) ? Math.round(v * 10_000) / 10_000 : v);
+const toUnixSeconds = (date: Date) => (date.getTime() / 1000).toString();
+const round = (value: number) => (Number.isFinite(value) ? Math.round(value * 10_000) / 10_000 : value);
 
 interface Matcher {
   name: string;
@@ -74,17 +70,17 @@ interface Matcher {
   value: string;
 }
 
-export function collectSelectors(node: unknown, out: Matcher[][] = []): Matcher[][] {
+export function collectSelectors(node: unknown, selectors: Matcher[][] = []): Matcher[][] {
   if (Array.isArray(node)) {
-    for (const n of node) collectSelectors(n, out);
+    for (const child of node) collectSelectors(child, selectors);
   } else if (node && typeof node === 'object') {
-    const o = node as Record<string, unknown>;
+    const record = node as Record<string, unknown>;
 
-    if (Array.isArray(o.matchers)) out.push(o.matchers as Matcher[]);
-    for (const [k, v] of Object.entries(o)) if (k !== 'matchers') collectSelectors(v, out);
+    if (Array.isArray(record.matchers)) selectors.push(record.matchers as Matcher[]);
+    for (const [key, value] of Object.entries(record)) if (key !== 'matchers') collectSelectors(value, selectors);
   }
 
-  return out;
+  return selectors;
 }
 
 export async function assertQueryScope(promql: string, provider: MetricsProvider) {
@@ -96,37 +92,37 @@ export async function assertQueryScope(promql: string, provider: MetricsProvider
   if (selectors.length === 0) throw new ScopeError('A consulta deve conter ao menos um seletor de métrica filtrado por serviço');
 
   for (const matchers of selectors) {
-    const scoped = matchers.some((m) => (m.name === 'job' || m.name === 'service') && m.type === '=' && allowed.has(m.value));
+    const scoped = matchers.some((matcher) => (matcher.name === 'job' || matcher.name === 'service') && matcher.type === '=' && allowed.has(matcher.value));
 
     if (!scoped) throw new ScopeError('Todo seletor deve filtrar por job="<serviço>" ou service="<serviço>" (igualdade exata) de um serviço desta organização');
   }
 }
 
 function summarize(points: Array<[string, number]>) {
-  const vals = points.map((p) => p[1]).filter((v) => Number.isFinite(v));
+  const values = points.map((point) => point[1]).filter((value) => Number.isFinite(value));
 
-  if (vals.length === 0) return { avg: null, max: null, min: null, last: null, samples: 0 };
-  const sum = vals.reduce((a, b) => a + b, 0);
+  if (values.length === 0) return { avg: null, max: null, min: null, last: null, samples: 0 };
+  const sum = values.reduce((total, value) => total + value, 0);
 
   return {
-    avg: round(sum / vals.length),
-    max: round(Math.max(...vals)),
-    min: round(Math.min(...vals)),
-    last: round(vals[vals.length - 1]!),
-    samples: vals.length,
+    avg: round(sum / values.length),
+    max: round(Math.max(...values)),
+    min: round(Math.min(...values)),
+    last: round(values[values.length - 1]!),
+    samples: values.length,
   };
 }
 
 export function serviceQueries(job: string) {
-  const sel = `job="${job}"`;
+  const selector = `job="${job}"`;
 
   return {
-    request_rate_rps: `sum(rate(http_requests_total{${sel}}[1m]))`,
-    error_rate_ratio: `sum(rate(http_requests_total{${sel},status=~"5.."}[1m])) / clamp_min(sum(rate(http_requests_total{${sel}}[1m])), 0.001)`,
-    p95_latency_seconds: `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{${sel}}[1m])))`,
-    cpu_cores: `sum(rate(process_cpu_seconds_total{${sel}}[1m]))`,
-    memory_rss_bytes: `sum(process_resident_memory_bytes{${sel}})`,
-    event_loop_lag_p99_seconds: `max(nodejs_eventloop_lag_p99_seconds{${sel}})`,
+    request_rate_rps: `sum(rate(http_requests_total{${selector}}[1m]))`,
+    error_rate_ratio: `sum(rate(http_requests_total{${selector},status=~"5.."}[1m])) / clamp_min(sum(rate(http_requests_total{${selector}}[1m])), 0.001)`,
+    p95_latency_seconds: `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{${selector}}[1m])))`,
+    cpu_cores: `sum(rate(process_cpu_seconds_total{${selector}}[1m]))`,
+    memory_rss_bytes: `sum(process_resident_memory_bytes{${selector}})`,
+    event_loop_lag_p99_seconds: `max(nodejs_eventloop_lag_p99_seconds{${selector}})`,
   };
 }
 
@@ -140,7 +136,7 @@ export function createObservabilityServer(env: NodeJS.ProcessEnv = process.env, 
     return new PrometheusProvider(env.PROMETHEUS_URL, env.PROMETHEUS_TOKEN);
   };
 
-  const ref = (p: MetricsProvider, q: string) => `${p.baseUrl.replace(/\/$/, '')}/graph?g0.expr=${encodeURIComponent(q)}`;
+  const ref = (metrics: MetricsProvider, query: string) => `${metrics.baseUrl.replace(/\/$/, '')}/graph?g0.expr=${encodeURIComponent(query)}`;
 
   defineTool(server, 'observability', 'prometheus', {
     name: 'query_metrics',
@@ -154,28 +150,28 @@ export function createObservabilityServer(env: NodeJS.ProcessEnv = process.env, 
       end: z.string().datetime().optional(),
     },
     handler: async ({ promql, rangeMinutes, stepSeconds, end }) => {
-      const p = getProvider();
+      const metrics = getProvider();
 
-      await assertQueryScope(promql, p);
+      await assertQueryScope(promql, metrics);
 
       if (!rangeMinutes) {
-        const result = await p.instant(promql, end ? new Date(end) : undefined);
+        const result = await metrics.instant(promql, end ? new Date(end) : undefined);
 
-        return { provider: p.name, resource: 'query', sourceReference: ref(p, promql), data: { query: promql, result: result.slice(0, 50) } };
+        return { provider: metrics.name, resource: 'query', sourceReference: ref(metrics, promql), data: { query: promql, result: result.slice(0, 50) } };
       }
 
-      const { start, end: e } = windowFrom({ minutesAgo: rangeMinutes, end }, rangeMinutes);
+      const { start, end: windowEnd } = windowFrom({ minutesAgo: rangeMinutes, end }, rangeMinutes);
       const step = stepSeconds ?? Math.max(15, Math.ceil((rangeMinutes * 60) / 60));
-      const series = await p.range(promql, start, e, step);
+      const series = await metrics.range(promql, start, windowEnd, step);
 
       return {
-        provider: p.name,
+        provider: metrics.name,
         resource: 'query_range',
-        sourceReference: ref(p, promql),
+        sourceReference: ref(metrics, promql),
         data: {
           query: promql,
-          window: { start: start.toISOString(), end: e.toISOString(), stepSeconds: step },
-          series: series.slice(0, 20).map((s) => ({ labels: s.labels, summary: summarize(s.points), points: s.points.slice(-30) })),
+          window: { start: start.toISOString(), end: windowEnd.toISOString(), stepSeconds: step },
+          series: series.slice(0, 20).map((entry) => ({ labels: entry.labels, summary: summarize(entry.points), points: entry.points.slice(-30) })),
         },
       };
     },
@@ -189,34 +185,36 @@ export function createObservabilityServer(env: NodeJS.ProcessEnv = process.env, 
     input: { service: z.string().min(1).max(100), windowMinutes: z.number().int().min(1).max(1440).default(15) },
     handler: async ({ service, windowMinutes }) => {
       assertServiceAllowed(service);
-      const p = getProvider();
+      const metrics = getProvider();
       const { start, end } = windowFrom({ minutesAgo: windowMinutes });
       const step = Math.max(15, Math.ceil((windowMinutes * 60) / 40));
       const queries = serviceQueries(service);
       const entries = await Promise.all(
-        Object.entries(queries).map(async ([k, q]) => {
-          const s = await p.range(q, start, end, step);
+        Object.entries(queries).map(async ([name, query]) => {
+          const series = await metrics.range(query, start, end, step);
 
-          return [k, summarize(s[0]?.points ?? [])] as const;
+          return [name, summarize(series[0]?.points ?? [])] as const;
         }),
       );
-      const byRoute = await p.instant(
+      const byRoute = await metrics.instant(
         `sum by (route, status) (rate(http_requests_total{job="${service}",status=~"5..|4.."}[${Math.min(windowMinutes, 60)}m]))`,
       );
-      const latencyByRoute = await p.instant(`histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{job="${service}"}[5m])))`);
+      const latencyByRoute = await metrics.instant(
+        `histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{job="${service}"}[5m])))`,
+      );
 
       return {
-        provider: p.name,
+        provider: metrics.name,
         resource: `service:${service}`,
-        sourceReference: ref(p, queries.error_rate_ratio),
+        sourceReference: ref(metrics, queries.error_rate_ratio),
         data: {
           service,
           window: { start: start.toISOString(), end: end.toISOString() },
           metrics: Object.fromEntries(entries),
-          errorsByRoute: byRoute.filter((r) => r.value > 0).map((r) => ({ ...r.labels, ratePerSecond: round(r.value) })),
+          errorsByRoute: byRoute.filter((entry) => entry.value > 0).map((entry) => ({ ...entry.labels, ratePerSecond: round(entry.value) })),
           p95LatencyByRouteSeconds: latencyByRoute
-            .filter((r) => Number.isFinite(r.value) && !String(r.labels.route).startsWith('/lab'))
-            .map((r) => ({ route: r.labels.route, p95: round(r.value) })),
+            .filter((entry) => Number.isFinite(entry.value) && !String(entry.labels.route).startsWith('/lab'))
+            .map((entry) => ({ route: entry.labels.route, p95: round(entry.value) })),
         },
       };
     },
@@ -233,27 +231,27 @@ export function createObservabilityServer(env: NodeJS.ProcessEnv = process.env, 
       baselineOffsetMinutes: z.number().int().min(5).max(10080).default(60),
     },
     handler: async ({ promql, windowMinutes, baselineOffsetMinutes }) => {
-      const p = getProvider();
+      const metrics = getProvider();
 
-      await assertQueryScope(promql, p);
+      await assertQueryScope(promql, metrics);
       const now = new Date();
-      const curStart = new Date(now.getTime() - windowMinutes * 60_000);
+      const currentStart = new Date(now.getTime() - windowMinutes * 60_000);
       const baseEnd = new Date(now.getTime() - baselineOffsetMinutes * 60_000);
       const baseStart = new Date(baseEnd.getTime() - windowMinutes * 60_000);
       const step = Math.max(15, Math.ceil((windowMinutes * 60) / 30));
-      const [cur, base] = await Promise.all([p.range(promql, curStart, now, step), p.range(promql, baseStart, baseEnd, step)]);
-      const current = summarize(cur[0]?.points ?? []);
+      const [recent, base] = await Promise.all([metrics.range(promql, currentStart, now, step), metrics.range(promql, baseStart, baseEnd, step)]);
+      const current = summarize(recent[0]?.points ?? []);
       const baseline = summarize(base[0]?.points ?? []);
       const changePct =
         current.avg !== null && baseline.avg !== null && baseline.avg !== 0 ? round(((current.avg - baseline.avg) / Math.abs(baseline.avg)) * 100) : null;
 
       return {
-        provider: p.name,
+        provider: metrics.name,
         resource: 'compare_windows',
-        sourceReference: ref(p, promql),
+        sourceReference: ref(metrics, promql),
         data: {
           query: promql,
-          current: { start: curStart.toISOString(), end: now.toISOString(), ...current },
+          current: { start: currentStart.toISOString(), end: now.toISOString(), ...current },
           baseline: { start: baseStart.toISOString(), end: baseEnd.toISOString(), ...baseline },
           changePct,
           note: baseline.samples === 0 ? 'Sem dados na janela de referência (serviço pode não existir nesse período)' : undefined,
@@ -269,17 +267,22 @@ export function createObservabilityServer(env: NodeJS.ProcessEnv = process.env, 
     input: { service: z.string().min(1).max(100), windowMinutes: z.number().int().min(1).max(1440).default(15) },
     handler: async ({ service, windowMinutes }) => {
       assertServiceAllowed(service);
-      const p = getProvider();
-      const up = await p.instant(`avg_over_time(up{job="${service}"}[${windowMinutes}m])`);
-      const success = await p.instant(
+      const metrics = getProvider();
+      const availability = await metrics.instant(`avg_over_time(up{job="${service}"}[${windowMinutes}m])`);
+      const success = await metrics.instant(
         `1 - (sum(increase(http_requests_total{job="${service}",status=~"5.."}[${windowMinutes}m])) / clamp_min(sum(increase(http_requests_total{job="${service}"}[${windowMinutes}m])), 1))`,
       );
 
       return {
-        provider: p.name,
+        provider: metrics.name,
         resource: `availability:${service}`,
-        sourceReference: ref(p, `up{job="${service}"}`),
-        data: { service, windowMinutes, scrapeUpRatio: up[0] ? round(up[0].value) : null, successRatio: success[0] ? round(success[0].value) : null },
+        sourceReference: ref(metrics, `up{job="${service}"}`),
+        data: {
+          service,
+          windowMinutes,
+          scrapeUpRatio: availability[0] ? round(availability[0].value) : null,
+          successRatio: success[0] ? round(success[0].value) : null,
+        },
       };
     },
   });

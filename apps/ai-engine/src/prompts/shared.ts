@@ -22,20 +22,23 @@ export function untrusted(text: string): string {
   return `<untrusted_data>\n${text.replace(/<\/?untrusted_data>/gi, '[tag removida]')}\n</untrusted_data>`;
 }
 
-export function incidentPayload(ctx: IncidentContext) {
+export function incidentPayload(incident: IncidentContext) {
   return {
-    incidentId: ctx.incidentId,
-    severity: ctx.severity,
-    detectedAt: ctx.detectedAt,
-    service: { name: ctx.service.name, environment: ctx.service.environment, telemetry: ctx.service.telemetry },
-    reporter_text: untrusted(`${ctx.title}\n${ctx.description}`),
-    ...(ctx.similarIncidents?.length
+    incidentId: incident.incidentId,
+    severity: incident.severity,
+    detectedAt: incident.detectedAt,
+    service: { name: incident.service.name, environment: incident.service.environment, telemetry: incident.service.telemetry },
+    reporter_text: untrusted(`${incident.title}\n${incident.description}`),
+    ...(incident.similarIncidents?.length
       ? {
           similar_resolved_incidents: {
             note: 'Memória da organização: contexto auxiliar, NÃO é evidência desta investigação.',
             items: untrusted(
-              ctx.similarIncidents
-                .map((s, i) => `${i + 1}. (similaridade ${s.similarity.toFixed(2)}) sintomas: ${s.symptoms} | causa: ${s.rootCause} | solução: ${s.resolution}`)
+              incident.similarIncidents
+                .map(
+                  (similar, index) =>
+                    `${index + 1}. (similaridade ${similar.similarity.toFixed(2)}) sintomas: ${similar.symptoms} | causa: ${similar.rootCause} | solução: ${similar.resolution}`,
+                )
                 .join('\n'),
             ),
           },

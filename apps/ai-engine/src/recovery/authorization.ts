@@ -33,40 +33,42 @@ export interface ExecutionSnapshot {
 
 export type AuthorizationResult = { ok: true; planHash: string } | { ok: false; reason: string };
 
-export function checkExecutionAuthorization(s: ExecutionSnapshot): AuthorizationResult {
-  const { approval: a, plan: p } = s;
+export function checkExecutionAuthorization(snapshot: ExecutionSnapshot): AuthorizationResult {
+  const { approval: approval, plan: plan } = snapshot;
 
-  if (a.status !== 'APPROVED') return { ok: false, reason: `Aprovação não está APPROVED (status ${a.status})` };
-  if (s.now.getTime() >= a.expiresAt.getTime()) return { ok: false, reason: 'Aprovação expirada' };
-  if (!a.decidedById || !s.approverRole) return { ok: false, reason: 'Aprovador não é mais membro da organização' };
-  if (!hasPermission(s.approverRole, 'approvals:decide')) return { ok: false, reason: `Papel ${s.approverRole} não pode aprovar operações` };
-  if (a.organizationId !== p.organizationId) return { ok: false, reason: 'Organização da aprovação difere da do plano' };
-  if (p.version !== p.latestVersion) return { ok: false, reason: `Plano v${p.version} foi substituído pela v${p.latestVersion}` };
-  if (a.planVersion !== p.version) return { ok: false, reason: 'Versão do plano aprovada difere da atual' };
-  if (a.serviceId !== p.serviceId || a.environment !== p.environment) return { ok: false, reason: 'Serviço/ambiente da aprovação diferem do plano' };
+  if (approval.status !== 'APPROVED') return { ok: false, reason: `Aprovação não está APPROVED (status ${approval.status})` };
+  if (snapshot.now.getTime() >= approval.expiresAt.getTime()) return { ok: false, reason: 'Aprovação expirada' };
+  if (!approval.decidedById || !snapshot.approverRole) return { ok: false, reason: 'Aprovador não é mais membro da organização' };
+  if (!hasPermission(snapshot.approverRole, 'approvals:decide')) return { ok: false, reason: `Papel ${snapshot.approverRole} não pode aprovar operações` };
+  if (approval.organizationId !== plan.organizationId) return { ok: false, reason: 'Organização da aprovação difere da do plano' };
+  if (plan.version !== plan.latestVersion) return { ok: false, reason: `Plano v${plan.version} foi substituído pela v${plan.latestVersion}` };
+  if (approval.planVersion !== plan.version) return { ok: false, reason: 'Versão do plano aprovada difere da atual' };
+  if (approval.serviceId !== plan.serviceId || approval.environment !== plan.environment)
+    return { ok: false, reason: 'Serviço/ambiente da aprovação diferem do plano' };
 
-  for (const step of p.steps) {
+  for (const step of plan.steps) {
     const parsed = recoveryOperationSchema.safeParse({ operation: step.operation, params: step.params });
 
     if (!parsed.success) return { ok: false, reason: `Operação fora do catálogo ou parâmetros inválidos: ${step.operation}` };
   }
 
   const recomputed = computePlanHash({
-    organizationId: p.organizationId,
-    serviceId: p.serviceId,
-    environment: p.environment,
-    planId: p.id,
-    planVersion: p.version,
-    steps: p.steps,
+    organizationId: plan.organizationId,
+    serviceId: plan.serviceId,
+    environment: plan.environment,
+    planId: plan.id,
+    planVersion: plan.version,
+    steps: plan.steps,
   });
 
-  if (recomputed !== p.planHash) return { ok: false, reason: 'Hash do plano não confere com o conteúdo persistido (plano alterado)' };
-  if (recomputed !== a.planHash) return { ok: false, reason: 'Hash do plano difere do hash aprovado' };
-  if (canonicalJson(a.operationParams) !== canonicalJson(operationParamsOf(p.steps)))
+  if (recomputed !== plan.planHash) return { ok: false, reason: 'Hash do plano não confere com o conteúdo persistido (plano alterado)' };
+  if (recomputed !== approval.planHash) return { ok: false, reason: 'Hash do plano difere do hash aprovado' };
+  if (canonicalJson(approval.operationParams) !== canonicalJson(operationParamsOf(plan.steps)))
     return { ok: false, reason: 'Parâmetros aprovados diferem dos parâmetros do plano' };
-  if (p.status !== 'APPROVED') return { ok: false, reason: `Plano em estado ${p.status}` };
-  if (!['AWAITING_APPROVAL', 'EXECUTING'].includes(s.investigationStatus)) return { ok: false, reason: `Investigação em estado ${s.investigationStatus}` };
-  if (['RESOLVED', 'CLOSED'].includes(s.incidentStatus)) return { ok: false, reason: `Incidente já está ${s.incidentStatus}` };
+  if (plan.status !== 'APPROVED') return { ok: false, reason: `Plano em estado ${plan.status}` };
+  if (!['AWAITING_APPROVAL', 'EXECUTING'].includes(snapshot.investigationStatus))
+    return { ok: false, reason: `Investigação em estado ${snapshot.investigationStatus}` };
+  if (['RESOLVED', 'CLOSED'].includes(snapshot.incidentStatus)) return { ok: false, reason: `Incidente já está ${snapshot.incidentStatus}` };
 
   return { ok: true, planHash: recomputed };
 }

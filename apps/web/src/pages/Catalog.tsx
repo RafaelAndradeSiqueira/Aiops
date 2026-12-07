@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { api, can } from '../api.js';
 import { ENVIRONMENTS, type Role } from '@aiops/shared-types';
-import { Badge, Card, Empty, Loading } from '../ui.js';
+import { Badge, bindField, Card, Empty, Loading } from '../ui.js';
 
 interface Project {
   id: string;
@@ -22,7 +22,7 @@ interface Service {
 }
 
 export function CatalogPage({ role }: { role?: Role | undefined }) {
-  const qc = useQueryClient();
+  const queryClient = useQueryClient();
   const projects = useQuery({ queryKey: ['projects'], queryFn: () => api<Project[]>('/projects') });
   const services = useQuery({ queryKey: ['services'], queryFn: () => api<Service[]>('/services') });
   const canEdit = can(role, 'projects:write');
@@ -30,7 +30,7 @@ export function CatalogPage({ role }: { role?: Role | undefined }) {
   const [serviceForm, setServiceForm] = useState({ projectId: '', name: '', environment: 'production', healthUrl: '', prometheusJob: '', lokiService: '' });
   const createProject = useMutation({
     mutationFn: () => api('/projects', { method: 'POST', body: { name: projectForm.name, description: projectForm.description || undefined } }),
-    onSuccess: () => (setProjectForm({ name: '', description: '' }), qc.invalidateQueries({ queryKey: ['projects'] })),
+    onSuccess: () => (setProjectForm({ name: '', description: '' }), queryClient.invalidateQueries({ queryKey: ['projects'] })),
   });
   const createService = useMutation({
     mutationFn: () =>
@@ -44,7 +44,7 @@ export function CatalogPage({ role }: { role?: Role | undefined }) {
           telemetry: { prometheusJob: serviceForm.prometheusJob || serviceForm.name, lokiService: serviceForm.lokiService || serviceForm.name },
         },
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['services'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['services'] }),
   });
 
   return (
@@ -78,15 +78,9 @@ export function CatalogPage({ role }: { role?: Role | undefined }) {
           </table>
         )}
         {canEdit && (
-          <form className="inline-form" onSubmit={(e: FormEvent) => (e.preventDefault(), createProject.mutate())}>
-            <input
-              required
-              minLength={2}
-              placeholder="Novo projeto"
-              value={projectForm.name}
-              onChange={(e) => setProjectForm({ ...projectForm, name: e.target.value })}
-            />
-            <input placeholder="Descrição" value={projectForm.description} onChange={(e) => setProjectForm({ ...projectForm, description: e.target.value })} />
+          <form className="inline-form" onSubmit={(event: FormEvent) => (event.preventDefault(), createProject.mutate())}>
+            <input required minLength={2} placeholder="Novo projeto" {...bindField(projectForm, setProjectForm, 'name')} />
+            <input placeholder="Descrição" {...bindField(projectForm, setProjectForm, 'description')} />
             <button className="primary">Criar</button>
             {createProject.error && <span className="error">{(createProject.error as Error).message}</span>}
           </form>
@@ -117,7 +111,7 @@ export function CatalogPage({ role }: { role?: Role | undefined }) {
                   <td>{item.environment}</td>
                   <td className="small">
                     {Object.entries(item.telemetry)
-                      .map(([k, v]) => `${k}=${v}`)
+                      .map(([key, value]) => `${key}=${value}`)
                       .join(' · ')}
                   </td>
                   <td className="small">{item.healthUrl ?? '—'}</td>
@@ -130,10 +124,10 @@ export function CatalogPage({ role }: { role?: Role | undefined }) {
           </table>
         )}
         {canEdit && (
-          <form className="form-grid" onSubmit={(e: FormEvent) => (e.preventDefault(), createService.mutate())}>
+          <form className="form-grid" onSubmit={(event: FormEvent) => (event.preventDefault(), createService.mutate())}>
             <label>
               Projeto
-              <select required value={serviceForm.projectId} onChange={(e) => setServiceForm({ ...serviceForm, projectId: e.target.value })}>
+              <select required {...bindField(serviceForm, setServiceForm, 'projectId')}>
                 <option value="">Selecione…</option>
                 {projects.data?.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -144,16 +138,11 @@ export function CatalogPage({ role }: { role?: Role | undefined }) {
             </label>
             <label>
               Nome
-              <input
-                required
-                pattern="[a-z0-9][a-z0-9\-_.]{1,62}"
-                value={serviceForm.name}
-                onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })}
-              />
+              <input required pattern="[a-z0-9][a-z0-9\-_.]{1,62}" {...bindField(serviceForm, setServiceForm, 'name')} />
             </label>
             <label>
               Ambiente
-              <select value={serviceForm.environment} onChange={(e) => setServiceForm({ ...serviceForm, environment: e.target.value })}>
+              <select {...bindField(serviceForm, setServiceForm, 'environment')}>
                 {ENVIRONMENTS.map((environment) => (
                   <option key={environment}>{environment}</option>
                 ))}
@@ -161,19 +150,15 @@ export function CatalogPage({ role }: { role?: Role | undefined }) {
             </label>
             <label>
               Health URL (hosts permitidos)
-              <input value={serviceForm.healthUrl} onChange={(e) => setServiceForm({ ...serviceForm, healthUrl: e.target.value })} />
+              <input {...bindField(serviceForm, setServiceForm, 'healthUrl')} />
             </label>
             <label>
               Job Prometheus
-              <input
-                value={serviceForm.prometheusJob}
-                onChange={(e) => setServiceForm({ ...serviceForm, prometheusJob: e.target.value })}
-                placeholder="= nome"
-              />
+              <input {...bindField(serviceForm, setServiceForm, 'prometheusJob')} placeholder="= nome" />
             </label>
             <label>
               Serviço no Loki
-              <input value={serviceForm.lokiService} onChange={(e) => setServiceForm({ ...serviceForm, lokiService: e.target.value })} placeholder="= nome" />
+              <input {...bindField(serviceForm, setServiceForm, 'lokiService')} placeholder="= nome" />
             </label>
             {createService.error && <p className="error wide">{(createService.error as Error).message}</p>}
             <div className="wide">

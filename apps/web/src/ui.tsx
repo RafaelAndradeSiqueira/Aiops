@@ -1,6 +1,12 @@
-import type { ReactNode } from 'react';
+import type { ChangeEvent, ReactNode } from 'react';
 
-export const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleString('pt-BR') : '—');
+type FieldElement = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+export function bindField<T extends Record<K, string>, K extends keyof T & string>(form: T, setForm: (next: T) => void, name: K) {
+  return { value: form[name], onChange: (event: ChangeEvent<FieldElement>) => setForm({ ...form, [name]: event.target.value }) };
+}
+
+export const formatDate = (date?: string | null) => (date ? new Date(date).toLocaleString('pt-BR') : '—');
 
 export function Badge({ value, kind }: { value: string; kind?: string }) {
   return <span className={`badge badge-${(kind ?? value).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{value}</span>;

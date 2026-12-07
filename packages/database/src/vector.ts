@@ -7,7 +7,7 @@ export function toVectorLiteral(values: number[]): string {
     throw new Error(`Embedding com ${values.length} dimensões; esperado ${EMBEDDING_DIMENSIONS}`);
   }
 
-  if (values.some((v) => !Number.isFinite(v))) throw new Error('Embedding contém valores não finitos');
+  if (values.some((value) => !Number.isFinite(value))) throw new Error('Embedding contém valores não finitos');
 
   return `[${values.join(',')}]`;
 }
@@ -33,11 +33,11 @@ export async function findSimilarIncidents(
   prisma: PrismaClient,
   organizationId: string,
   values: number[],
-  opts: { limit?: number; excludeIncidentId?: string; embeddingModel: string },
+  options: { limit?: number; excludeIncidentId?: string; embeddingModel: string },
 ): Promise<SimilarIncident[]> {
   const literal = toVectorLiteral(values);
-  const limit = Math.min(Math.max(opts.limit ?? 3, 1), 10);
-  const exclude = opts.excludeIncidentId ?? '00000000-0000-0000-0000-000000000000';
+  const limit = Math.min(Math.max(options.limit ?? 3, 1), 10);
+  const exclude = options.excludeIncidentId ?? '00000000-0000-0000-0000-000000000000';
 
   return prisma.$queryRaw<SimilarIncident[]>`
     SELECT incident_id AS "incidentId", service_name AS "serviceName", environment,
@@ -46,7 +46,7 @@ export async function findSimilarIncidents(
     FROM incident_embeddings
     WHERE organization_id = ${organizationId}::uuid
       AND incident_id <> ${exclude}::uuid
-      AND embedding_model = ${opts.embeddingModel}
+      AND embedding_model = ${options.embeddingModel}
       AND embedding IS NOT NULL
     ORDER BY embedding <=> ${literal}::vector
     LIMIT ${limit}`;

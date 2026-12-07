@@ -17,11 +17,11 @@ export class Database {
 
   constructor(
     private readonly connectionString: string,
-    private readonly opts: DatabaseOptions = {},
+    private readonly options: DatabaseOptions = {},
   ) {
-    this.max = opts.admin ? 2 : POOL_MAX;
+    this.max = options.admin ? 2 : POOL_MAX;
     this.pool = this.createPool();
-    if (!opts.admin) setInterval(() => this.reportPoolMetrics(), 1000).unref();
+    if (!options.admin) setInterval(() => this.reportPoolMetrics(), 1000).unref();
   }
 
   private createPool(): pg.Pool {
@@ -31,11 +31,11 @@ export class Database {
       max: this.max,
       connectionTimeoutMillis: 2000,
       idleTimeoutMillis: 10_000,
-      application_name: this.opts.admin ? 'demo-api-admin' : `demo-api-gen${this.generation}`,
+      application_name: this.options.admin ? 'demo-api-admin' : `demo-api-gen${this.generation}`,
     });
 
-    pool.on('error', (err) => logger.error({ err, component: 'db-pool' }, 'Erro em conexão ociosa do pool'));
-    if (!this.opts.admin) dbPoolMax.set(this.max);
+    pool.on('error', (poolError) => logger.error({ err: poolError, component: 'db-pool' }, 'Erro em conexão ociosa do pool'));
+    if (!this.options.admin) dbPoolMax.set(this.max);
 
     return pool;
   }
@@ -55,12 +55,12 @@ export class Database {
   }
 
   private reportPoolMetrics() {
-    const s = this.stats();
+    const poolStats = this.stats();
 
-    dbPoolConnections.set({ state: 'total' }, s.total);
-    dbPoolConnections.set({ state: 'idle' }, s.idle);
-    dbPoolConnections.set({ state: 'in_use' }, s.inUse);
-    dbPoolConnections.set({ state: 'waiting' }, s.waiting);
+    dbPoolConnections.set({ state: 'total' }, poolStats.total);
+    dbPoolConnections.set({ state: 'idle' }, poolStats.idle);
+    dbPoolConnections.set({ state: 'in_use' }, poolStats.inUse);
+    dbPoolConnections.set({ state: 'waiting' }, poolStats.waiting);
   }
 
   async query<T extends pg.QueryResultRow = pg.QueryResultRow>(name: string, text: string, params: unknown[] = []): Promise<pg.QueryResult<T>> {
@@ -68,9 +68,9 @@ export class Database {
 
     try {
       return await this.pool.query<T>(text, params);
-    } catch (err) {
-      dbErrors.inc({ code: (err as { code?: string }).code ?? classify(err) });
-      throw err;
+    } catch (queryError) {
+      dbErrors.inc({ code: (queryError as { code?: string }).code ?? classify(queryError) });
+      throw queryError;
     } finally {
       end();
     }
@@ -82,16 +82,16 @@ export class Database {
 
       if (!guardedClients.has(client)) {
         guardedClients.add(client);
-        client.on('error', (err) => {
-          dbErrors.inc({ code: (err as { code?: string }).code ?? 'CLIENT_ERROR' });
-          logger.error({ err, component: 'db-client' }, 'Erro assíncrono em conexão retirada do pool');
+        client.on('error', (clientError) => {
+          dbErrors.inc({ code: (clientError as { code?: string }).code ?? 'CLIENT_ERROR' });
+          logger.error({ err: clientError, component: 'db-client' }, 'Erro assíncrono em conexão retirada do pool');
         });
       }
 
       return client;
-    } catch (err) {
-      dbErrors.inc({ code: classify(err) });
-      throw err;
+    } catch (connectError) {
+      dbErrors.inc({ code: classify(connectError) });
+      throw connectError;
     }
   }
 
@@ -100,22 +100,22 @@ export class Database {
     const old = this.pool;
 
     this.pool = this.createPool();
-    void old.end().catch((err) => logger.warn({ err }, 'Falha ao encerrar pool antigo'));
+    void old.end().catch((endError) => logger.warn({ err: endError }, 'Falha ao encerrar pool antigo'));
 
     return { previous, generation: this.generation };
   }
 }
 
-function classify(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err);
+function classify(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
 
-  if (msg.includes('timeout exceeded when trying to connect')) return 'POOL_TIMEOUT';
+  if (message.includes('timeout exceeded when trying to connect')) return 'POOL_TIMEOUT';
 
   return 'UNKNOWN';
 }
 
-export async function migrateLab(db: Database): Promise<void> {
-  await db.query(
+export async function migrateLab(database: Database): Promise<void> {
+  await database.query(
     'migrate',
     `
     CREATE TABLE IF NOT EXISTS lab_orders (
@@ -159,11 +159,11 @@ export async function migrateLab(db: Database): Promise<void> {
   `,
   );
 
-  const { rows } = await db.query<{ n: string }>('seed-check', 'SELECT count(*)::text AS n FROM lab_orders');
+  const { rows } = await database.query<{ n: string }>('seed-check', 'SELECT count(*)::text AS n FROM lab_orders');
 
   if (Number(rows[0]?.n ?? 0) === 0) {
     logger.info('Populando tabelas do laboratório (execução única)');
-    await db.query(
+    await database.query(
       'seed',
       `INSERT INTO lab_orders (customer_id, status, amount, notes, created_at)
        SELECT (random()*5000)::int, (ARRAY['paid','pending','shipped','cancelled'])[1+(random()*3)::int],
@@ -171,20 +171,20 @@ export async function migrateLab(db: Database): Promise<void> {
               now() - (random() * interval '180 days')
        FROM generate_series(1, 300000)`,
     );
-    await db.query(
+    await database.query(
       'seed',
       `INSERT INTO lab_products (sku, name, price, currency)
        SELECT 'SKU-' || g, 'Produto ' || g, CASE WHEN g = 13 THEN NULL ELSE (10 + g)::numeric END, 'BRL'
        FROM generate_series(1, 50) g ON CONFLICT DO NOTHING`,
     );
-    await db.query('seed', `INSERT INTO lab_inventory (id, sku, quantity) VALUES (1,'SKU-1',1000),(2,'SKU-2',1000) ON CONFLICT DO NOTHING`);
-    await db.query('analyze', 'ANALYZE lab_orders');
+    await database.query('seed', `INSERT INTO lab_inventory (id, sku, quantity) VALUES (1,'SKU-1',1000),(2,'SKU-2',1000) ON CONFLICT DO NOTHING`);
+    await database.query('analyze', 'ANALYZE lab_orders');
   }
 
-  const deployments = await db.query<{ n: string }>('seed-check', 'SELECT count(*)::text AS n FROM lab_deployments');
+  const deployments = await database.query<{ n: string }>('seed-check', 'SELECT count(*)::text AS n FROM lab_deployments');
 
   if (Number(deployments.rows[0]?.n ?? 0) === 0) {
-    await db.query(
+    await database.query(
       'seed',
       `INSERT INTO lab_deployments (version, commit_sha, author, description, changed_files, deployed_at, active) VALUES
        ('v1.3.0','a1c9e0f','marina.dev','Novo endpoint de exportação de pedidos','["src/orders/export.ts","src/orders/orders.controller.ts"]', now() - interval '10 days', false),

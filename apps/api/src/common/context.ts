@@ -22,15 +22,17 @@ export const QUERY_TOKEN = 'aiops:query-token';
 
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 export const NoTenant = () => SetMetadata(NO_TENANT, true);
-export const RequirePermission = (p: Permission) => SetMetadata(PERMISSION, p);
+export const RequirePermission = (permission: Permission) => SetMetadata(PERMISSION, permission);
 export const AllowQueryToken = () => SetMetadata(QUERY_TOKEN, true);
 
-export const Ctx = createParamDecorator((_: unknown, ctx: ExecutionContext): RequestContext => {
-  const req = ctx.switchToHttp().getRequest<AuthedRequest>();
+export const Ctx = createParamDecorator((_: unknown, requestContext: ExecutionContext): RequestContext => {
+  const request = requestContext.switchToHttp().getRequest<AuthedRequest>();
 
-  if (!req.ctx) throw new Error('Contexto de organização ausente');
+  if (!request.ctx) throw new Error('Contexto de organização ausente');
 
-  return req.ctx;
+  return request.ctx;
 });
 
-export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionContext) => ctx.switchToHttp().getRequest<AuthedRequest>().user);
+export const CurrentUser = createParamDecorator(
+  (_: unknown, executionContext: ExecutionContext) => executionContext.switchToHttp().getRequest<AuthedRequest>().user,
+);

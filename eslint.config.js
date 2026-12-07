@@ -8,6 +8,7 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       'no-console': ['warn', { allow: ['warn', 'error'] }],
+      'object-shorthand': ['error', 'properties'],
       'lines-between-class-members': ['error', 'always', { exceptAfterSingleLine: true }],
       'padding-line-between-statements': [
         'error',

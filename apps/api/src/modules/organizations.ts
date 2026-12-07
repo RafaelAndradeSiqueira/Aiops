@@ -25,17 +25,17 @@ export class OrganizationsController {
   ) {}
 
   @Get()
-  get(@Ctx() ctx: RequestContext) {
+  get(@Ctx() requestContext: RequestContext) {
     return this.prisma.client.organization.findUniqueOrThrow({
-      where: { id: ctx.organizationId },
+      where: { id: requestContext.organizationId },
       select: { id: true, name: true, slug: true, dataRetentionDays: true, createdAt: true },
     });
   }
 
   @Get('members')
-  members(@Ctx() ctx: RequestContext) {
+  members(@Ctx() requestContext: RequestContext) {
     return this.prisma.client.organizationMember.findMany({
-      where: { organizationId: ctx.organizationId },
+      where: { organizationId: requestContext.organizationId },
       select: { id: true, role: true, createdAt: true, user: { select: { id: true, email: true, name: true } } },
       orderBy: { createdAt: 'asc' },
     });
@@ -43,38 +43,38 @@ export class OrganizationsController {
 
   @Post('members')
   @RequirePermission('members:manage')
-  async add(@Ctx() ctx: RequestContext, @Body() dto: AddMemberDto) {
-    if (ROLE_RANK[dto.role] > ROLE_RANK[ctx.role]) throw new ForbiddenException('Não é possível conceder papel superior ao seu');
+  async add(@Ctx() requestContext: RequestContext, @Body() dto: AddMemberDto) {
+    if (ROLE_RANK[dto.role] > ROLE_RANK[requestContext.role]) throw new ForbiddenException('Não é possível conceder papel superior ao seu');
     const user = await this.prisma.client.user.findUnique({ where: { email: dto.email.toLowerCase() } });
 
     if (!user) throw new NotFoundException('Usuário não encontrado (ele precisa se registrar antes)');
     const member = await this.prisma.client.organizationMember.create({
-      data: { organizationId: ctx.organizationId, userId: user.id, role: dto.role },
+      data: { organizationId: requestContext.organizationId, userId: user.id, role: dto.role },
     });
 
-    await this.audit.log(ctx, 'member.added', 'organization_member', member.id, { email: user.email, role: dto.role });
+    await this.audit.log(requestContext, 'member.added', 'organization_member', member.id, { email: user.email, role: dto.role });
 
     return member;
   }
 
   @Patch('members/:id')
   @RequirePermission('members:manage')
-  async update(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMemberDto) {
-    const member = await this.prisma.client.organizationMember.findFirst({ where: { id, organizationId: ctx.organizationId } });
+  async update(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMemberDto) {
+    const member = await this.prisma.client.organizationMember.findFirst({ where: { id, organizationId: requestContext.organizationId } });
 
     if (!member) throw new NotFoundException('Membro não encontrado');
-    if (ROLE_RANK[dto.role] > ROLE_RANK[ctx.role] || ROLE_RANK[member.role as Role] > ROLE_RANK[ctx.role])
+    if (ROLE_RANK[dto.role] > ROLE_RANK[requestContext.role] || ROLE_RANK[member.role as Role] > ROLE_RANK[requestContext.role])
       throw new ForbiddenException('Hierarquia de papéis não permite esta alteração');
 
     if (member.role === 'OWNER' && dto.role !== 'OWNER') {
-      const owners = await this.prisma.client.organizationMember.count({ where: { organizationId: ctx.organizationId, role: 'OWNER' } });
+      const owners = await this.prisma.client.organizationMember.count({ where: { organizationId: requestContext.organizationId, role: 'OWNER' } });
 
       if (owners <= 1) throw new ForbiddenException('A organização precisa de ao menos um OWNER');
     }
 
     const updated = await this.prisma.client.organizationMember.update({ where: { id }, data: { role: dto.role } });
 
-    await this.audit.log(ctx, 'member.role_changed', 'organization_member', id, { from: member.role, to: dto.role });
+    await this.audit.log(requestContext, 'member.role_changed', 'organization_member', id, { from: member.role, to: dto.role });
 
     return updated;
   }

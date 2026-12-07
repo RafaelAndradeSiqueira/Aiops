@@ -8,18 +8,20 @@ export interface LogLine {
   fields: Record<string, unknown>;
 }
 
+export interface LogQuery {
+  service: string;
+  contains?: string;
+  level?: string;
+  start: Date;
+  end: Date;
+  limit: number;
+  direction?: 'backward' | 'forward';
+}
+
 export interface LogsProvider {
   readonly name: string;
   readonly baseUrl: string;
-  query(params: {
-    service: string;
-    contains?: string;
-    level?: string;
-    start: Date;
-    end: Date;
-    limit: number;
-    direction?: 'backward' | 'forward';
-  }): Promise<LogLine[]>;
+  query(filter: LogQuery): Promise<LogLine[]>;
 }
 
 const LEVELS: Record<string, string> = { '10': 'trace', '20': 'debug', '30': 'info', '40': 'warn', '50': 'error', '60': 'fatal' };
@@ -32,56 +34,56 @@ export class LokiProvider implements LogsProvider {
     private readonly tenant?: string,
   ) {}
 
-  async query(p: { service: string; contains?: string; level?: string; start: Date; end: Date; limit: number; direction?: 'backward' | 'forward' }) {
-    const selector = [`service="${escape(p.service)}"`];
+  async query(filter: LogQuery) {
+    const selector = [`service="${escape(filter.service)}"`];
 
-    if (p.level) selector.push(`level="${escape(p.level)}"`);
+    if (filter.level) selector.push(`level="${escape(filter.level)}"`);
     let logql = `{${selector.join(',')}}`;
 
-    if (p.contains) logql += ` |= "${escape(p.contains)}"`;
+    if (filter.contains) logql += ` |= "${escape(filter.contains)}"`;
     const url = new URL('/loki/api/v1/query_range', this.baseUrl);
 
     url.searchParams.set('query', logql);
-    url.searchParams.set('start', `${p.start.getTime()}000000`);
-    url.searchParams.set('end', `${p.end.getTime()}000000`);
-    url.searchParams.set('limit', String(p.limit));
-    url.searchParams.set('direction', p.direction ?? 'backward');
-    const res = await httpJson<{ data: { result: Array<{ stream: Record<string, string>; values: Array<[string, string]> }> } }>(url.toString(), {
+    url.searchParams.set('start', `${filter.start.getTime()}000000`);
+    url.searchParams.set('end', `${filter.end.getTime()}000000`);
+    url.searchParams.set('limit', String(filter.limit));
+    url.searchParams.set('direction', filter.direction ?? 'backward');
+    const response = await httpJson<{ data: { result: Array<{ stream: Record<string, string>; values: Array<[string, string]> }> } }>(url.toString(), {
       headers: this.tenant ? { 'X-Scope-OrgID': this.tenant } : undefined,
     });
     const lines: LogLine[] = [];
 
-    for (const s of res.data.result) {
-      for (const [ns, raw] of s.values) lines.push(parseLine(ns, raw, s.stream));
+    for (const streamResult of response.data.result) {
+      for (const [timestampNs, raw] of streamResult.values) lines.push(parseLine(timestampNs, raw, streamResult.stream));
     }
 
-    lines.sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+    lines.sort((left, right) => (left.timestamp < right.timestamp ? 1 : -1));
 
-    return lines.slice(0, p.limit);
+    return lines.slice(0, filter.limit);
   }
 }
 
-function escape(v: string) {
-  return v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+function escape(value: string) {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
-function clip(v: unknown): unknown {
-  if (typeof v === 'string') return v.length > MAX_FIELD ? `${v.slice(0, MAX_FIELD)}…` : v;
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clip(x)]));
+function clip(value: unknown): unknown {
+  if (typeof value === 'string') return value.length > MAX_FIELD ? `${value.slice(0, MAX_FIELD)}…` : value;
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, nested]) => [key, clip(nested)]));
 
-  return v;
+  return value;
 }
 
-export function parseLine(ns: string, raw: string, stream: Record<string, string>): LogLine {
-  const timestamp = new Date(Number(BigInt(ns) / 1_000_000n)).toISOString();
+export function parseLine(timestampNs: string, raw: string, stream: Record<string, string>): LogLine {
+  const timestamp = new Date(Number(BigInt(timestampNs) / 1_000_000n)).toISOString();
   let fields: Record<string, unknown> = {};
   let message = raw;
 
   try {
-    const obj = JSON.parse(raw) as Record<string, unknown>;
+    const payload = JSON.parse(raw) as Record<string, unknown>;
 
-    message = typeof obj.msg === 'string' ? obj.msg : raw;
-    const { msg: _m, time: _t, level: _l, ...rest } = obj;
+    message = typeof payload.msg === 'string' ? payload.msg : raw;
+    const { msg: _m, time: _t, level: _l, ...rest } = payload;
 
     fields = clip(rest) as Record<string, unknown>;
   } catch {}
@@ -114,8 +116,8 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
     return new LokiProvider(env.LOKI_URL, env.LOKI_TENANT);
   };
 
-  const exploreRef = (p: LogsProvider, service: string, start: Date, end: Date) =>
-    `${p.baseUrl.replace(/\/$/, '')}/loki/api/v1/query_range?query=${encodeURIComponent(`{service="${service}"}`)}&start=${start.toISOString()}&end=${end.toISOString()}`;
+  const exploreRef = (logSource: LogsProvider, service: string, start: Date, end: Date) =>
+    `${logSource.baseUrl.replace(/\/$/, '')}/loki/api/v1/query_range?query=${encodeURIComponent(`{service="${service}"}`)}&start=${start.toISOString()}&end=${end.toISOString()}`;
 
   defineTool(server, 'logs', 'loki', {
     name: 'search_logs',
@@ -130,16 +132,16 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
       end: z.string().datetime().optional(),
       limit: z.number().int().min(1).max(200).default(50),
     },
-    handler: async (a) => {
-      assertServiceAllowed(a.service);
-      const p = getProvider();
-      const { start, end } = windowFrom(a, 30);
-      const lines = await p.query({ service: a.service, contains: a.contains, level: a.level, start, end, limit: a.limit });
+    handler: async (input) => {
+      assertServiceAllowed(input.service);
+      const logSource = getProvider();
+      const { start, end } = windowFrom(input, 30);
+      const lines = await logSource.query({ service: input.service, contains: input.contains, level: input.level, start, end, limit: input.limit });
 
       return {
-        provider: p.name,
-        resource: `logs:${a.service}`,
-        sourceReference: exploreRef(p, a.service, start, end),
+        provider: logSource.name,
+        resource: `logs:${input.service}`,
+        sourceReference: exploreRef(logSource, input.service, start, end),
         data: { window: { start: start.toISOString(), end: end.toISOString() }, count: lines.length, lines },
       };
     },
@@ -156,17 +158,22 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
       afterSeconds: z.number().int().min(0).max(3600).default(30),
       limit: z.number().int().min(1).max(200).default(60),
     },
-    handler: async (a) => {
-      assertServiceAllowed(a.service);
-      const p = getProvider();
-      const t = new Date(a.timestamp).getTime();
-      const start = new Date(t - a.beforeSeconds * 1000);
-      const end = new Date(t + Math.max(a.afterSeconds, 1) * 1000);
-      const lines = await p.query({ service: a.service, start, end, limit: a.limit, direction: 'forward' });
+    handler: async (input) => {
+      assertServiceAllowed(input.service);
+      const logSource = getProvider();
+      const targetTime = new Date(input.timestamp).getTime();
+      const start = new Date(targetTime - input.beforeSeconds * 1000);
+      const end = new Date(targetTime + Math.max(input.afterSeconds, 1) * 1000);
+      const lines = await logSource.query({ service: input.service, start, end, limit: input.limit, direction: 'forward' });
 
-      lines.sort((x, y) => (x.timestamp < y.timestamp ? -1 : 1));
+      lines.sort((left, right) => (left.timestamp < right.timestamp ? -1 : 1));
 
-      return { provider: p.name, resource: `logs:${a.service}`, sourceReference: exploreRef(p, a.service, start, end), data: { around: a.timestamp, lines } };
+      return {
+        provider: logSource.name,
+        resource: `logs:${input.service}`,
+        sourceReference: exploreRef(logSource, input.service, start, end),
+        data: { around: input.timestamp, lines },
+      };
     },
   });
 
@@ -179,17 +186,17 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
     timeoutMs: 20_000,
     handler: async ({ service, windowMinutes }) => {
       assertServiceAllowed(service);
-      const p = getProvider();
+      const logSource = getProvider();
       const end = new Date();
       const start = new Date(end.getTime() - windowMinutes * 60_000);
-      const prevStart = new Date(start.getTime() - windowMinutes * 60_000);
-      const [cur, prev] = await Promise.all([
-        p.query({ service, level: 'error', start, end, limit: 1000 }),
-        p.query({ service, level: 'error', start: prevStart, end: start, limit: 1000 }),
+      const previousStart = new Date(start.getTime() - windowMinutes * 60_000);
+      const [current, previous] = await Promise.all([
+        logSource.query({ service, level: 'error', start, end, limit: 1000 }),
+        logSource.query({ service, level: 'error', start: previousStart, end: start, limit: 1000 }),
       ]);
-      const prevCounts = new Map<string, number>();
+      const previousCounts = new Map<string, number>();
 
-      for (const l of prev) prevCounts.set(fingerprint(l.message), (prevCounts.get(fingerprint(l.message)) ?? 0) + 1);
+      for (const line of previous) previousCounts.set(fingerprint(line.message), (previousCounts.get(fingerprint(line.message)) ?? 0) + 1);
       const groups = new Map<
         string,
         {
@@ -205,44 +212,44 @@ export function createLogsServer(env: NodeJS.ProcessEnv = process.env, provider?
         }
       >();
 
-      for (const l of cur) {
-        const fp = fingerprint(l.message);
-        const g = groups.get(fp) ?? {
-          fingerprint: fp,
+      for (const line of current) {
+        const messageFingerprint = fingerprint(line.message);
+        const group = groups.get(messageFingerprint) ?? {
+          fingerprint: messageFingerprint,
           count: 0,
-          firstSeen: l.timestamp,
-          lastSeen: l.timestamp,
-          sampleMessage: l.message,
+          firstSeen: line.timestamp,
+          lastSeen: line.timestamp,
+          sampleMessage: line.message,
           routes: new Set<string>(),
         };
 
-        g.count += 1;
-        if (l.timestamp < g.firstSeen) g.firstSeen = l.timestamp;
-        if (l.timestamp > g.lastSeen) g.lastSeen = l.timestamp;
-        const http = l.fields.http as { route?: string } | undefined;
+        group.count += 1;
+        if (line.timestamp < group.firstSeen) group.firstSeen = line.timestamp;
+        if (line.timestamp > group.lastSeen) group.lastSeen = line.timestamp;
+        const http = line.fields.http as { route?: string } | undefined;
 
-        if (http?.route) g.routes.add(http.route);
-        const error = l.fields.error as { stack?: string; type?: string; code?: string } | undefined;
+        if (http?.route) group.routes.add(http.route);
+        const error = line.fields.error as { stack?: string; type?: string; code?: string } | undefined;
 
-        if (error?.stack && !g.sampleStack) g.sampleStack = String(error.stack).split('\n').slice(0, 8).join('\n');
-        if (error?.type) g.errorType = error.type;
-        if (error?.code) g.errorCode = error.code;
-        groups.set(fp, g);
+        if (error?.stack && !group.sampleStack) group.sampleStack = String(error.stack).split('\n').slice(0, 8).join('\n');
+        if (error?.type) group.errorType = error.type;
+        if (error?.code) group.errorCode = error.code;
+        groups.set(messageFingerprint, group);
       }
 
       const result = [...groups.values()]
-        .sort((a, b) => b.count - a.count)
+        .sort((left, right) => right.count - left.count)
         .slice(0, 15)
-        .map((g) => ({ ...g, routes: [...g.routes], previousWindowCount: prevCounts.get(g.fingerprint) ?? 0 }));
+        .map((group) => ({ ...group, routes: [...group.routes], previousWindowCount: previousCounts.get(group.fingerprint) ?? 0 }));
 
       return {
-        provider: p.name,
+        provider: logSource.name,
         resource: `errors:${service}`,
-        sourceReference: exploreRef(p, service, start, end),
+        sourceReference: exploreRef(logSource, service, start, end),
         data: {
           window: { start: start.toISOString(), end: end.toISOString() },
-          totalErrors: cur.length,
-          previousWindowTotalErrors: prev.length,
+          totalErrors: current.length,
+          previousWindowTotalErrors: previous.length,
           groups: result,
         },
       };

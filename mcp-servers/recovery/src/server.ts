@@ -5,10 +5,10 @@ export function createRecoveryServer(env: NodeJS.ProcessEnv = process.env, fetch
   const server = new McpServer({ name: 'aiops-recovery', version: '0.1.0' });
   const authz = { approvalId: z.string().uuid(), planHash: z.string().regex(/^[0-9a-f]{64}$/) };
 
-  const callLabRecovery = async (path: string, body: unknown, ctx: { approvalId: string; planHash: string }, operation: string) => {
+  const callLabRecovery = async (path: string, body: unknown, authorization: { approvalId: string; planHash: string }, operation: string) => {
     if (env.RECOVERY_EXECUTION_ENABLED !== 'true') throw new NotConfiguredError('Execução de recuperação desabilitada neste processo');
     if (!env.LAB_RECOVERY_URL || !env.LAB_ADMIN_TOKEN) throw new NotConfiguredError('Integração de recuperação do laboratório não configurada');
-    audit('recovery', { operation, approvalId: ctx.approvalId, planHash: ctx.planHash, phase: 'executing' });
+    audit('recovery', { operation, approvalId: authorization.approvalId, planHash: authorization.planHash, phase: 'executing' });
     const base = env.LAB_RECOVERY_URL.replace(/\/$/, '');
     const result = await fetchJson(`${base}${path}`, { method: 'POST', body, headers: { 'x-lab-admin-token': env.LAB_ADMIN_TOKEN }, timeoutMs: 15_000 });
 

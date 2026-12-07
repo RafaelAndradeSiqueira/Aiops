@@ -82,9 +82,9 @@ export class ProjectsController {
   ) {}
 
   @Get()
-  list(@Ctx() ctx: RequestContext) {
+  list(@Ctx() requestContext: RequestContext) {
     return this.prisma.client.project.findMany({
-      where: { organizationId: ctx.organizationId },
+      where: { organizationId: requestContext.organizationId },
       include: { _count: { select: { services: true, integrations: true } } },
       orderBy: { createdAt: 'asc' },
     });
@@ -92,19 +92,19 @@ export class ProjectsController {
 
   @Post()
   @RequirePermission('projects:write')
-  async create(@Ctx() ctx: RequestContext, @Body() dto: CreateProjectDto) {
+  async create(@Ctx() requestContext: RequestContext, @Body() dto: CreateProjectDto) {
     const project = await this.prisma.client.project.create({
-      data: { organizationId: ctx.organizationId, name: dto.name, description: dto.description ?? null },
+      data: { organizationId: requestContext.organizationId, name: dto.name, description: dto.description ?? null },
     });
 
-    await this.audit.log(ctx, 'project.created', 'project', project.id, { name: project.name });
+    await this.audit.log(requestContext, 'project.created', 'project', project.id, { name: project.name });
 
     return project;
   }
 
   @Get(':id')
-  async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    const project = await this.prisma.client.project.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { services: true } });
+  async get(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    const project = await this.prisma.client.project.findFirst({ where: { id, organizationId: requestContext.organizationId }, include: { services: true } });
 
     if (!project) throw new NotFoundException('Projeto não encontrado');
 
@@ -113,23 +113,23 @@ export class ProjectsController {
 
   @Patch(':id')
   @RequirePermission('projects:write')
-  async update(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateProjectDto) {
-    const { count } = await this.prisma.client.project.updateMany({ where: { id, organizationId: ctx.organizationId }, data: dto });
+  async update(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateProjectDto) {
+    const { count } = await this.prisma.client.project.updateMany({ where: { id, organizationId: requestContext.organizationId }, data: dto });
 
     if (!count) throw new NotFoundException('Projeto não encontrado');
-    await this.audit.log(ctx, 'project.updated', 'project', id, { ...dto });
+    await this.audit.log(requestContext, 'project.updated', 'project', id, { ...dto });
 
-    return this.get(ctx, id);
+    return this.get(requestContext, id);
   }
 
   @Delete(':id')
   @HttpCode(204)
   @RequirePermission('projects:write')
-  async remove(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    const { count } = await this.prisma.client.project.deleteMany({ where: { id, organizationId: ctx.organizationId } });
+  async remove(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    const { count } = await this.prisma.client.project.deleteMany({ where: { id, organizationId: requestContext.organizationId } });
 
     if (!count) throw new NotFoundException('Projeto não encontrado');
-    await this.audit.log(ctx, 'project.deleted', 'project', id);
+    await this.audit.log(requestContext, 'project.deleted', 'project', id);
   }
 }
 
@@ -143,9 +143,9 @@ export class ServicesController {
   ) {}
 
   @Get()
-  async list(@Ctx() ctx: RequestContext, @Query('projectId') projectId?: string) {
+  async list(@Ctx() requestContext: RequestContext, @Query('projectId') projectId?: string) {
     const services = await this.prisma.client.service.findMany({
-      where: { organizationId: ctx.organizationId, ...(projectId ? { projectId } : {}) },
+      where: { organizationId: requestContext.organizationId, ...(projectId ? { projectId } : {}) },
       include: {
         project: { select: { id: true, name: true } },
         incidents: { where: { status: { notIn: ['RESOLVED', 'CLOSED'] } }, select: { id: true, severity: true, status: true } },
@@ -162,14 +162,14 @@ export class ServicesController {
 
   @Post()
   @RequirePermission('services:write')
-  async create(@Ctx() ctx: RequestContext, @Body() dto: CreateServiceDto) {
-    const project = await this.prisma.client.project.findFirst({ where: { id: dto.projectId, organizationId: ctx.organizationId } });
+  async create(@Ctx() requestContext: RequestContext, @Body() dto: CreateServiceDto) {
+    const project = await this.prisma.client.project.findFirst({ where: { id: dto.projectId, organizationId: requestContext.organizationId } });
 
     if (!project) throw new NotFoundException('Projeto não encontrado');
     checkHealthUrl(dto.healthUrl);
     const service = await this.prisma.client.service.create({
       data: {
-        organizationId: ctx.organizationId,
+        organizationId: requestContext.organizationId,
         projectId: project.id,
         name: dto.name,
         environment: dto.environment,
@@ -180,14 +180,14 @@ export class ServicesController {
       },
     });
 
-    await this.audit.log(ctx, 'service.created', 'service', service.id, { name: service.name, environment: service.environment });
+    await this.audit.log(requestContext, 'service.created', 'service', service.id, { name: service.name, environment: service.environment });
 
     return service;
   }
 
   @Get(':id')
-  async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    const service = await this.prisma.client.service.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { project: true } });
+  async get(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    const service = await this.prisma.client.service.findFirst({ where: { id, organizationId: requestContext.organizationId }, include: { project: true } });
 
     if (!service) throw new NotFoundException('Serviço não encontrado');
 
@@ -196,14 +196,14 @@ export class ServicesController {
 
   @Patch(':id')
   @RequirePermission('services:write')
-  async update(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateServiceDto) {
+  async update(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateServiceDto) {
     checkHealthUrl(dto.healthUrl);
     const data = { ...dto, ...(dto.telemetry ? { telemetry: sanitizeTelemetry(dto.telemetry) } : {}) };
-    const { count } = await this.prisma.client.service.updateMany({ where: { id, organizationId: ctx.organizationId }, data });
+    const { count } = await this.prisma.client.service.updateMany({ where: { id, organizationId: requestContext.organizationId }, data });
 
     if (!count) throw new NotFoundException('Serviço não encontrado');
-    await this.audit.log(ctx, 'service.updated', 'service', id, { fields: Object.keys(dto) });
+    await this.audit.log(requestContext, 'service.updated', 'service', id, { fields: Object.keys(dto) });
 
-    return this.get(ctx, id);
+    return this.get(requestContext, id);
   }
 }

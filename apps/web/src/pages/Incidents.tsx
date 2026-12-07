@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { api, can } from '../api.js';
 import { INCIDENT_STATUSES, SEVERITIES, type Role } from '@aiops/shared-types';
 import { go, Link } from '../router.js';
-import { Badge, Card, Empty, fmtDate, Loading, ModeBadge } from '../ui.js';
+import { Badge, bindField, Card, Empty, formatDate, Loading, ModeBadge } from '../ui.js';
 
 interface IncidentRow {
   id: string;
@@ -23,28 +23,28 @@ interface Service {
 function CreateIncident({ onDone }: { onDone: () => void }) {
   const services = useQuery({ queryKey: ['services'], queryFn: () => api<Service[]>('/services') });
   const [form, setForm] = useState({ serviceId: '', title: '', description: '', severity: 'SEV2' });
-  const m = useMutation({
+  const createIncident = useMutation({
     mutationFn: () => api<{ id: string }>('/incidents', { method: 'POST', body: form }),
-    onSuccess: (r) => (onDone(), go(`/incidents/${r.id}`)),
+    onSuccess: (created) => (onDone(), go(`/incidents/${created.id}`)),
   });
-  const submit = (e: FormEvent) => (e.preventDefault(), m.mutate());
+  const submit = (event: FormEvent) => (event.preventDefault(), createIncident.mutate());
 
   return (
     <form className="form-grid" onSubmit={submit}>
       <label>
         Serviço
-        <select required value={form.serviceId} onChange={(e) => setForm({ ...form, serviceId: e.target.value })}>
+        <select required {...bindField(form, setForm, 'serviceId')}>
           <option value="">Selecione…</option>
-          {services.data?.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({s.environment})
+          {services.data?.map((service) => (
+            <option key={service.id} value={service.id}>
+              {service.name} ({service.environment})
             </option>
           ))}
         </select>
       </label>
       <label>
         Severidade
-        <select value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value })}>
+        <select {...bindField(form, setForm, 'severity')}>
           {SEVERITIES.map((severity) => (
             <option key={severity}>{severity}</option>
           ))}
@@ -52,15 +52,15 @@ function CreateIncident({ onDone }: { onDone: () => void }) {
       </label>
       <label className="wide">
         Título
-        <input required minLength={5} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+        <input required minLength={5} {...bindField(form, setForm, 'title')} />
       </label>
       <label className="wide">
         Descrição (sintomas observados)
-        <textarea required minLength={5} rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+        <textarea required minLength={5} rows={3} {...bindField(form, setForm, 'description')} />
       </label>
-      {m.error && <p className="error wide">{(m.error as Error).message}</p>}
+      {createIncident.error && <p className="error wide">{(createIncident.error as Error).message}</p>}
       <div className="wide">
-        <button className="primary" disabled={m.isPending}>
+        <button className="primary" disabled={createIncident.isPending}>
           Abrir incidente
         </button>
       </div>
@@ -71,8 +71,8 @@ function CreateIncident({ onDone }: { onDone: () => void }) {
 export function IncidentsPage({ role }: { role?: Role | undefined }) {
   const [status, setStatus] = useState('');
   const [creating, setCreating] = useState(false);
-  const qc = useQueryClient();
-  const q = useQuery({
+  const queryClient = useQueryClient();
+  const incidents = useQuery({
     queryKey: ['incidents', status],
     queryFn: () => api<{ items: IncidentRow[]; total: number }>(`/incidents?pageSize=50${status ? `&status=${status}` : ''}`),
     refetchInterval: 10_000,
@@ -82,10 +82,10 @@ export function IncidentsPage({ role }: { role?: Role | undefined }) {
     <>
       <h1>Incidentes</h1>
       <Card
-        title={`${q.data?.total ?? 0} incidente(s)`}
+        title={`${incidents.data?.total ?? 0} incidente(s)`}
         actions={
           <>
-            <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filtrar status">
+            <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Filtrar status">
               <option value="">Todos os status</option>
               {INCIDENT_STATUSES.map((status) => (
                 <option key={status}>{status}</option>
@@ -99,10 +99,10 @@ export function IncidentsPage({ role }: { role?: Role | undefined }) {
           </>
         }
       >
-        {creating && <CreateIncident onDone={() => (setCreating(false), qc.invalidateQueries({ queryKey: ['incidents'] }))} />}
-        {!q.data ? (
-          <Loading error={q.error} />
-        ) : q.data.items.length === 0 ? (
+        {creating && <CreateIncident onDone={() => (setCreating(false), queryClient.invalidateQueries({ queryKey: ['incidents'] }))} />}
+        {!incidents.data ? (
+          <Loading error={incidents.error} />
+        ) : incidents.data.items.length === 0 ? (
           <Empty>Nenhum incidente encontrado.</Empty>
         ) : (
           <table>
@@ -117,22 +117,22 @@ export function IncidentsPage({ role }: { role?: Role | undefined }) {
               </tr>
             </thead>
             <tbody>
-              {q.data.items.map((i) => (
-                <tr key={i.id}>
+              {incidents.data.items.map((incident) => (
+                <tr key={incident.id}>
                   <td>
-                    <Link to={`/incidents/${i.id}`}>{i.title}</Link>
+                    <Link to={`/incidents/${incident.id}`}>{incident.title}</Link>
                   </td>
                   <td>
-                    {i.service.name} <span className="muted small">{i.service.environment}</span>
+                    {incident.service.name} <span className="muted small">{incident.service.environment}</span>
                   </td>
                   <td>
-                    <Badge value={i.severity} />
+                    <Badge value={incident.severity} />
                   </td>
                   <td>
-                    <Badge value={i.status} />
+                    <Badge value={incident.status} />
                   </td>
-                  <td>{i.investigations[0] ? <Badge value={i.investigations[0].status} /> : '—'}</td>
-                  <td>{fmtDate(i.detectedAt)}</td>
+                  <td>{incident.investigations[0] ? <Badge value={incident.investigations[0].status} /> : '—'}</td>
+                  <td>{formatDate(incident.detectedAt)}</td>
                 </tr>
               ))}
             </tbody>
@@ -168,31 +168,31 @@ interface IncidentDetail {
 }
 
 export function IncidentDetailPage({ id, role }: { id: string; role?: Role | undefined }) {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['incident', id], queryFn: () => api<IncidentDetail>(`/incidents/${id}`), refetchInterval: 5000 });
+  const queryClient = useQueryClient();
+  const incidentQuery = useQuery({ queryKey: ['incident', id], queryFn: () => api<IncidentDetail>(`/incidents/${id}`), refetchInterval: 5000 });
   const start = useMutation({
     mutationFn: () => api<{ id: string }>(`/incidents/${id}/investigations`, { method: 'POST', body: { idempotencyKey: `ui-${id}-${Date.now()}` } }),
-    onSuccess: (r) => go(`/investigations/${r.id}`),
+    onSuccess: (started) => go(`/investigations/${started.id}`),
   });
   const close = useMutation({
     mutationFn: () => api(`/incidents/${id}`, { method: 'PATCH', body: { status: 'CLOSED' } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['incident', id] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['incident', id] }),
   });
 
   const downloadReport = async () => {
     const markdown = await api<string>(`/reports/incidents/${id}?format=markdown`, { raw: true });
     const blob = new Blob([markdown], { type: 'text/markdown' });
-    const a = document.createElement('a');
+    const link = document.createElement('a');
 
-    a.href = URL.createObjectURL(blob);
-    a.download = `incidente-${id}.md`;
-    a.click();
+    link.href = URL.createObjectURL(blob);
+    link.download = `incidente-${id}.md`;
+    link.click();
   };
 
-  if (!q.data) return <Loading error={q.error} />;
-  const i = q.data;
-  const active = i.investigations.some((v) => ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL', 'EXECUTING'].includes(v.status));
-  const closed = ['RESOLVED', 'CLOSED'].includes(i.status);
+  if (!incidentQuery.data) return <Loading error={incidentQuery.error} />;
+  const incident = incidentQuery.data;
+  const active = incident.investigations.some((investigation) => ['QUEUED', 'RUNNING', 'AWAITING_APPROVAL', 'EXECUTING'].includes(investigation.status));
+  const closed = ['RESOLVED', 'CLOSED'].includes(incident.status);
 
   return (
     <>
@@ -200,7 +200,7 @@ export function IncidentDetailPage({ id, role }: { id: string; role?: Role | und
         <Link to="/incidents">Incidentes</Link> /
       </p>
       <h1>
-        {i.title} <Badge value={i.severity} /> <Badge value={i.status} />
+        {incident.title} <Badge value={incident.severity} /> <Badge value={incident.status} />
       </h1>
       <Card
         title="Detalhes"
@@ -225,17 +225,17 @@ export function IncidentDetailPage({ id, role }: { id: string; role?: Role | und
         <dl className="kv">
           <dt>Serviço</dt>
           <dd>
-            {i.service.name} · {i.environment} · projeto {i.service.project.name}
+            {incident.service.name} · {incident.environment} · projeto {incident.service.project.name}
           </dd>
           <dt>Detectado</dt>
-          <dd>{fmtDate(i.detectedAt)}</dd>
+          <dd>{formatDate(incident.detectedAt)}</dd>
           <dt>Resolvido</dt>
-          <dd>{fmtDate(i.resolvedAt)}</dd>
+          <dd>{formatDate(incident.resolvedAt)}</dd>
         </dl>
-        <p className="pre">{i.description}</p>
+        <p className="pre">{incident.description}</p>
       </Card>
       <Card title="Investigações">
-        {i.investigations.length === 0 ? (
+        {incident.investigations.length === 0 ? (
           <Empty>Nenhuma investigação iniciada.</Empty>
         ) : (
           <table>
@@ -250,20 +250,20 @@ export function IncidentDetailPage({ id, role }: { id: string; role?: Role | und
               </tr>
             </thead>
             <tbody>
-              {i.investigations.map((v) => (
-                <tr key={v.id}>
+              {incident.investigations.map((investigation) => (
+                <tr key={investigation.id}>
                   <td>
-                    <Link to={`/investigations/${v.id}`}>{fmtDate(v.createdAt)}</Link>
+                    <Link to={`/investigations/${investigation.id}`}>{formatDate(investigation.createdAt)}</Link>
                   </td>
                   <td>
-                    <Badge value={v.status} />
+                    <Badge value={investigation.status} />
                   </td>
                   <td>
-                    <ModeBadge mode={v.llmMode} model={v.model} />
+                    <ModeBadge mode={investigation.llmMode} model={investigation.model} />
                   </td>
-                  <td>{v.summary ?? '—'}</td>
-                  <td>{v.toolCalls}</td>
-                  <td>{v.totalTokens}</td>
+                  <td>{investigation.summary ?? '—'}</td>
+                  <td>{investigation.toolCalls}</td>
+                  <td>{investigation.totalTokens}</td>
                 </tr>
               ))}
             </tbody>
@@ -272,9 +272,9 @@ export function IncidentDetailPage({ id, role }: { id: string; role?: Role | und
       </Card>
       <Card title="Linha do tempo">
         <ol className="timeline">
-          {i.history.map((h) => (
-            <li key={h.id}>
-              <span className="muted small">{fmtDate(h.createdAt)}</span> <code>{h.eventType}</code> {h.message}
+          {incident.history.map((entry) => (
+            <li key={entry.id}>
+              <span className="muted small">{formatDate(entry.createdAt)}</span> <code>{entry.eventType}</code> {entry.message}
             </li>
           ))}
         </ol>

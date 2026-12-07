@@ -8,7 +8,7 @@ export class AuditService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   log(
-    ctx: Pick<RequestContext, 'organizationId' | 'userId' | 'ip'>,
+    requestContext: Pick<RequestContext, 'organizationId' | 'userId' | 'ip'>,
     action: string,
     resourceType: string,
     resourceId: string | null,
@@ -16,15 +16,32 @@ export class AuditService {
   ) {
     return this.prisma.client.auditLog.create({
       data: {
-        organizationId: ctx.organizationId,
+        organizationId: requestContext.organizationId,
         actorType: 'USER',
-        actorId: ctx.userId,
+        actorId: requestContext.userId,
         action,
         resourceType,
         resourceId,
         data: data as Prisma.InputJsonValue,
-        ip: ctx.ip ?? null,
+        ip: requestContext.ip ?? null,
       },
     });
   }
+}
+
+export function userHistoryEntry(
+  requestContext: Pick<RequestContext, 'organizationId' | 'userId'>,
+  incidentId: string,
+  eventType: string,
+  message: string,
+  data?: Record<string, unknown>,
+) {
+  return {
+    organizationId: requestContext.organizationId,
+    incidentId,
+    eventType,
+    message,
+    actorUserId: requestContext.userId,
+    ...(data ? { data: data as Prisma.InputJsonValue } : {}),
+  };
 }

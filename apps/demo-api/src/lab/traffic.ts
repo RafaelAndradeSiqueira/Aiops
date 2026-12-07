@@ -11,15 +11,15 @@ export function startTraffic(baseUrl: string): () => void {
     { method: 'POST', path: () => '/api/orders/export', weight: 1 },
     { method: 'POST', path: () => `/api/inventory/transfer?direction=${Math.random() < 0.5 ? 'forward' : 'backward'}`, weight: 2 },
   ];
-  const bag = routes.flatMap((r) => Array.from({ length: r.weight }, () => r));
+  const bag = routes.flatMap((route) => Array.from({ length: route.weight }, () => route));
   let inflight = 0;
   const timer = setInterval(() => {
     for (let i = 0; i < 3; i++) {
       if (inflight > 40) return;
-      const r = bag[rand(0, bag.length - 1)]!;
+      const route = bag[rand(0, bag.length - 1)]!;
 
       inflight++;
-      fetch(baseUrl + r.path(), { method: r.method, signal: AbortSignal.timeout(15_000) })
+      fetch(baseUrl + route.path(), { method: route.method, signal: AbortSignal.timeout(15_000) })
         .catch(() => undefined)
         .finally(() => inflight--);
     }

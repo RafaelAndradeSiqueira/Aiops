@@ -93,18 +93,18 @@ function worker<T>(name: string, concurrency: number, handler: (job: Job<T>) => 
   const instance = new Worker<T>(name, handler, { connection, concurrency, lockDuration: 120_000 });
 
   instance.on('completed', (job) => logger.info({ queue: name, jobId: job.id }, 'job concluído'));
-  instance.on('failed', async (job, err) => {
-    logger.warn({ queue: name, jobId: job?.id, attempt: job?.attemptsMade, error: err.message }, 'job falhou');
+  instance.on('failed', async (job, jobError) => {
+    logger.warn({ queue: name, jobId: job?.id, attempt: job?.attemptsMade, error: jobError.message }, 'job falhou');
 
-    if (job && (err instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1))) {
+    if (job && (jobError instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 1))) {
       await queues.deadLetter.add(
         'dead',
-        { queue: name, jobId: job.id, name: job.name, data: job.data, error: err.message.slice(0, 1000), failedAt: new Date().toISOString() },
+        { queue: name, jobId: job.id, name: job.name, data: job.data, error: jobError.message.slice(0, 1000), failedAt: new Date().toISOString() },
         { jobId: `dlq-${name}-${job.id}`, removeOnComplete: false },
       );
     }
   });
-  instance.on('error', (err) => logger.error({ queue: name, error: err.message }, 'erro no worker'));
+  instance.on('error', (workerError) => logger.error({ queue: name, error: workerError.message }, 'erro no worker'));
   workers.push(instance);
 }
 
@@ -115,9 +115,9 @@ worker<{ investigationId: string }>(QUEUES.investigation, env.WORKER_INVESTIGATI
 worker<{ planId: string; approvalId: string; decision: 'APPROVED' | 'REJECTED'; decidedById: string }>(QUEUES.recovery, 1, async (job) => {
   try {
     return await engine.resumeApproval(job.data.planId, { approvalId: job.data.approvalId, decision: job.data.decision, decidedById: job.data.decidedById });
-  } catch (err) {
-    if ((err as Error).message.includes('não está aguardando decisão')) throw new UnrecoverableError((err as Error).message);
-    throw err;
+  } catch (resumeError) {
+    if ((resumeError as Error).message.includes('não está aguardando decisão')) throw new UnrecoverableError((resumeError as Error).message);
+    throw resumeError;
   }
 });
 
@@ -152,7 +152,7 @@ async function reconcileDecisions() {
 }
 
 const reconcileTimer = setInterval(
-  () => void reconcileDecisions().catch((err: Error) => logger.error({ error: err.message }, 'falha na reconciliação')),
+  () => void reconcileDecisions().catch((reconcileError: Error) => logger.error({ error: reconcileError.message }, 'falha na reconciliação')),
   60_000,
 );
 

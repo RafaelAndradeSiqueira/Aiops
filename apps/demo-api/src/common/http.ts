@@ -7,22 +7,25 @@ import { HttpError } from '../shop/shop.service.js';
 
 const IGNORED = new Set(['/metrics', '/favicon.ico']);
 
-export function httpObservability(req: Request, res: Response, next: NextFunction) {
-  if (IGNORED.has(req.path)) return next();
+export function httpObservability(request: Request, response: Response, next: NextFunction) {
+  if (IGNORED.has(request.path)) return next();
   const end = httpDuration.startTimer();
-  const started = Date.now();
+  const startedAt = Date.now();
 
-  res.on('finish', () => {
-    const route = normalizeRoute(req.path);
-    const labels = { method: req.method, route, status: String(res.statusCode) };
+  response.on('finish', () => {
+    const route = normalizeRoute(request.path);
+    const labels = { method: request.method, route, status: String(response.statusCode) };
 
     end(labels);
     httpRequests.inc(labels);
-    const ms = Date.now() - started;
-    const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 || ms > 1500 ? 'warn' : 'info';
+    const durationMs = Date.now() - startedAt;
+    const level = response.statusCode >= 500 ? 'error' : response.statusCode >= 400 || durationMs > 1500 ? 'warn' : 'info';
 
     if (level !== 'info' || Math.random() < 0.2 || route.startsWith('/lab')) {
-      logger[level]({ http: { method: req.method, route, status: res.statusCode, durationMs: ms } }, `${req.method} ${route} ${res.statusCode} ${ms}ms`);
+      logger[level](
+        { http: { method: request.method, route, status: response.statusCode, durationMs } },
+        `${request.method} ${route} ${response.statusCode} ${durationMs}ms`,
+      );
     }
   });
   next();
@@ -35,9 +38,9 @@ function normalizeRoute(path: string): string {
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
-    const ctx = host.switchToHttp();
-    const res = ctx.getResponse<Response>();
-    const req = ctx.getRequest<Request>();
+    const httpContext = host.switchToHttp();
+    const response = httpContext.getResponse<Response>();
+    const request = httpContext.getRequest<Request>();
     let status = 500;
     let message = 'Internal server error';
 
@@ -56,18 +59,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     if (status >= 500 || status === 409) {
-      const err = exception instanceof Error ? exception : new Error(String(exception));
+      const normalizedError = exception instanceof Error ? exception : new Error(String(exception));
 
       logger.error(
         {
-          error: { type: err.name, message: err.message, stack: err.stack, code: (err as { code?: string }).code },
-          http: { method: req.method, route: normalizeRoute(req.path), status },
+          error: {
+            type: normalizedError.name,
+            message: normalizedError.message,
+            stack: normalizedError.stack,
+            code: (normalizedError as { code?: string }).code,
+          },
+          http: { method: request.method, route: normalizeRoute(request.path), status },
         },
-        `Unhandled error on ${req.method} ${normalizeRoute(req.path)}: ${err.name}: ${err.message}`,
+        `Unhandled error on ${request.method} ${normalizeRoute(request.path)}: ${normalizedError.name}: ${normalizedError.message}`,
       );
-      if (process.env.SENTRY_DSN) Sentry.captureException(err, { tags: { route: normalizeRoute(req.path) } });
+      if (process.env.SENTRY_DSN) Sentry.captureException(normalizedError, { tags: { route: normalizeRoute(request.path) } });
     }
 
-    res.status(status).json({ statusCode: status, message });
+    response.status(status).json({ statusCode: status, message });
   }
 }

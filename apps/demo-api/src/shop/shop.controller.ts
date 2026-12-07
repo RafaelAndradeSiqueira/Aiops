@@ -11,8 +11,8 @@ export class ShopController {
   }
 
   @Get('api/orders')
-  orders(@Query('customerId') customerId?: string, @Query('q') q?: string) {
-    return this.shop.listOrders(Number(customerId ?? 1), q);
+  orders(@Query('customerId') customerId?: string, @Query('q') search?: string) {
+    return this.shop.listOrders(Number(customerId ?? 1), search);
   }
 
   @Post('api/orders/export')

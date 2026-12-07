@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api.js';
 import { Link } from '../router.js';
-import { Badge, Card, Empty, fmtDate, Loading } from '../ui.js';
+import { Badge, Card, Empty, formatDate, Loading } from '../ui.js';
 
 interface Dashboard {
   incidents: { open: number; byStatus: Record<string, number>; openBySeverity: Record<string, number> };
@@ -18,13 +18,13 @@ interface Dashboard {
   recentIncidents: Array<{ id: string; title: string; severity: string; status: string; detectedAt: string; service: { name: string } }>;
 }
 
-const n = (v: number | null, d = 1) => (v === null ? '—' : v.toFixed(d));
+const formatNumber = (value: number | null, digits = 1) => (value === null ? '—' : value.toFixed(digits));
 
 export function DashboardPage() {
-  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/reports/dashboard'), refetchInterval: 10_000 });
+  const dashboardQuery = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/reports/dashboard'), refetchInterval: 10_000 });
 
-  if (!q.data) return <Loading error={q.error} />;
-  const d = q.data;
+  if (!dashboardQuery.data) return <Loading error={dashboardQuery.error} />;
+  const dashboard = dashboardQuery.data;
 
   return (
     <>
@@ -32,38 +32,38 @@ export function DashboardPage() {
       <div className="stats">
         <div className="stat">
           <span>Incidentes abertos</span>
-          <strong>{d.incidents.open}</strong>
+          <strong>{dashboard.incidents.open}</strong>
         </div>
         <div className="stat">
           <span>Aprovações pendentes</span>
-          <strong>{d.pendingApprovals}</strong>
+          <strong>{dashboard.pendingApprovals}</strong>
         </div>
         <div className="stat">
           <span>Investigações concluídas</span>
-          <strong>{d.investigations.completed}</strong>
+          <strong>{dashboard.investigations.completed}</strong>
         </div>
         <div className="stat">
           <span>Duração média (s)</span>
-          <strong>{n(d.investigations.avgDurationSeconds)}</strong>
+          <strong>{formatNumber(dashboard.investigations.avgDurationSeconds)}</strong>
         </div>
         <div className="stat">
           <span>MTTR (min)</span>
-          <strong>{n(d.mttrMinutes)}</strong>
+          <strong>{formatNumber(dashboard.mttrMinutes)}</strong>
         </div>
         <div className="stat">
           <span>Tokens LLM</span>
-          <strong>{d.investigations.totalTokens}</strong>
+          <strong>{dashboard.investigations.totalTokens}</strong>
         </div>
       </div>
       <p className="muted small">
         Investigações por modo:{' '}
-        {Object.entries(d.investigations.byLlmMode)
-          .map(([k, v]) => `${k === 'rule-based' ? 'modo controlado (sem LLM)' : k}: ${v}`)
+        {Object.entries(dashboard.investigations.byLlmMode)
+          .map(([mode, count]) => `${mode === 'rule-based' ? 'modo controlado (sem LLM)' : mode}: ${count}`)
           .join(' · ') || '—'}
         . Médias calculadas apenas sobre execuções registradas.
       </p>
       <Card title="Incidentes recentes">
-        {d.recentIncidents.length === 0 ? (
+        {dashboard.recentIncidents.length === 0 ? (
           <Empty>Nenhum incidente.</Empty>
         ) : (
           <table>
@@ -77,19 +77,19 @@ export function DashboardPage() {
               </tr>
             </thead>
             <tbody>
-              {d.recentIncidents.map((i) => (
-                <tr key={i.id}>
+              {dashboard.recentIncidents.map((incident) => (
+                <tr key={incident.id}>
                   <td>
-                    <Link to={`/incidents/${i.id}`}>{i.title}</Link>
+                    <Link to={`/incidents/${incident.id}`}>{incident.title}</Link>
                   </td>
-                  <td>{i.service.name}</td>
+                  <td>{incident.service.name}</td>
                   <td>
-                    <Badge value={i.severity} />
+                    <Badge value={incident.severity} />
                   </td>
                   <td>
-                    <Badge value={i.status} />
+                    <Badge value={incident.status} />
                   </td>
-                  <td>{fmtDate(i.detectedAt)}</td>
+                  <td>{formatDate(incident.detectedAt)}</td>
                 </tr>
               ))}
             </tbody>

@@ -87,12 +87,12 @@ function toIntegrationView(row: IntegrationRow) {
   };
 }
 
-function describeConnectionError(err: unknown): string {
-  const code = (err as { code?: string }).code;
+function describeConnectionError(connectionError: unknown): string {
+  const code = (connectionError as { code?: string }).code;
 
   if (code === '28P01') return 'falha de autenticação';
   if (code === 'ECONNREFUSED') return 'conexão recusada';
-  if ((err as Error).name === 'TimeoutError') return 'tempo esgotado';
+  if ((connectionError as Error).name === 'TimeoutError') return 'tempo esgotado';
 
   return 'falha de conexão';
 }
@@ -104,9 +104,9 @@ async function checkConnection(
 ): Promise<{ ok: boolean; message: string }> {
   const get = async (url: string, headers: Record<string, string> = {}) => {
     if (!isAllowedIntegrationUrl(url, allowedHosts)) return { ok: false, message: 'host fora de INTEGRATION_ALLOWED_HOSTS' };
-    const res = await fetch(url, { headers, signal: AbortSignal.timeout(5000), redirect: 'manual' });
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(5000), redirect: 'manual' });
 
-    return res.ok ? { ok: true, message: `HTTP ${res.status}` } : { ok: false, message: `HTTP ${res.status}` };
+    return response.ok ? { ok: true, message: `HTTP ${response.status}` } : { ok: false, message: `HTTP ${response.status}` };
   };
 
   try {
@@ -134,16 +134,16 @@ async function checkConnection(
         const check = validatePostgresConnectionString(secrets.connectionString, allowedHosts);
 
         if (!check.ok) return { ok: false, message: check.reason };
-        const client = new pg.Client({ connectionString: secrets.connectionString, connectionTimeoutMillis: 4000 });
+        const pgClient = new pg.Client({ connectionString: secrets.connectionString, connectionTimeoutMillis: 4000 });
         let readOnly: string | undefined;
 
         try {
-          await client.connect();
-          const result = await client.query<{ ro: string }>("SELECT current_setting('default_transaction_read_only') AS ro");
+          await pgClient.connect();
+          const result = await pgClient.query<{ ro: string }>("SELECT current_setting('default_transaction_read_only') AS ro");
 
           readOnly = result.rows[0]?.ro;
         } finally {
-          await client.end().catch(() => undefined);
+          await pgClient.end().catch(() => undefined);
         }
 
         return readOnly === 'on'
@@ -151,8 +151,8 @@ async function checkConnection(
           : { ok: false, message: 'role NÃO é somente leitura — configure default_transaction_read_only' };
       }
     }
-  } catch (err) {
-    return { ok: false, message: describeConnectionError(err) };
+  } catch (connectionError) {
+    return { ok: false, message: describeConnectionError(connectionError) };
   }
 }
 
@@ -165,8 +165,8 @@ export class IntegrationsController {
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
-  private async find(ctx: RequestContext, id: string) {
-    const integration = await this.prisma.client.integration.findFirst({ where: { id, organizationId: ctx.organizationId } });
+  private async find(requestContext: RequestContext, id: string) {
+    const integration = await this.prisma.client.integration.findFirst({ where: { id, organizationId: requestContext.organizationId } });
 
     if (!integration) throw new NotFoundException('Integração não encontrada');
 
@@ -174,21 +174,21 @@ export class IntegrationsController {
   }
 
   @Get()
-  async list(@Ctx() ctx: RequestContext) {
-    const rows = await this.prisma.client.integration.findMany({ where: { organizationId: ctx.organizationId }, orderBy: { createdAt: 'asc' } });
+  async list(@Ctx() requestContext: RequestContext) {
+    const rows = await this.prisma.client.integration.findMany({ where: { organizationId: requestContext.organizationId }, orderBy: { createdAt: 'asc' } });
 
     return { providers: PROVIDER_FIELDS, items: rows.map(toIntegrationView) };
   }
 
   @Post()
   @RequirePermission('integrations:write')
-  async create(@Ctx() ctx: RequestContext, @Body() dto: CreateIntegrationDto) {
-    if (dto.projectId && !(await this.prisma.client.project.findFirst({ where: { id: dto.projectId, organizationId: ctx.organizationId } })))
+  async create(@Ctx() requestContext: RequestContext, @Body() dto: CreateIntegrationDto) {
+    if (dto.projectId && !(await this.prisma.client.project.findFirst({ where: { id: dto.projectId, organizationId: requestContext.organizationId } })))
       throw new NotFoundException('Projeto não encontrado');
     const secrets = validateFields(dto.provider, 'secrets', dto.secrets);
     const row = await this.prisma.client.integration.create({
       data: {
-        organizationId: ctx.organizationId,
+        organizationId: requestContext.organizationId,
         projectId: dto.projectId ?? null,
         provider: dto.provider,
         name: dto.name,
@@ -197,22 +197,26 @@ export class IntegrationsController {
       },
     });
 
-    await this.audit.log(ctx, 'integration.created', 'integration', row.id, { provider: row.provider, name: row.name, secretKeys: Object.keys(secrets ?? {}) });
+    await this.audit.log(requestContext, 'integration.created', 'integration', row.id, {
+      provider: row.provider,
+      name: row.name,
+      secretKeys: Object.keys(secrets ?? {}),
+    });
 
     return toIntegrationView(row);
   }
 
   @Patch(':id')
   @RequirePermission('integrations:write')
-  async update(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateIntegrationDto) {
-    const current = await this.find(ctx, id);
+  async update(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateIntegrationDto) {
+    const current = await this.find(requestContext, id);
     const currentConfig = (current.config ?? {}) as Record<string, string>;
-    const endpointChanged = Object.entries(dto.config ?? {}).some(([k, v]) => k.toLowerCase().includes('url') && currentConfig[k] !== v);
+    const endpointChanged = Object.entries(dto.config ?? {}).some(([key, value]) => key.toLowerCase().includes('url') && currentConfig[key] !== value);
     const existingSecrets = decryptJson(current.secretsEncrypted, env.ENCRYPTION_KEY);
     const incoming = validateFields(current.provider, 'secrets', dto.secrets);
 
     if (endpointChanged) {
-      const missing = Object.keys(existingSecrets).filter((k) => !incoming?.[k]);
+      const missing = Object.keys(existingSecrets).filter((secretKey) => !incoming?.[secretKey]);
 
       if (missing.length) throw new BadRequestException(`Ao alterar URLs da integração, reenvie os segredos: ${missing.join(', ')}`);
     }
@@ -227,7 +231,7 @@ export class IntegrationsController {
       },
     });
 
-    await this.audit.log(ctx, 'integration.updated', 'integration', id, {
+    await this.audit.log(requestContext, 'integration.updated', 'integration', id, {
       configKeys: Object.keys(dto.config ?? {}),
       secretKeys: Object.keys(dto.secrets ?? {}),
     });
@@ -238,17 +242,17 @@ export class IntegrationsController {
   @Delete(':id')
   @HttpCode(204)
   @RequirePermission('integrations:write')
-  async remove(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    await this.find(ctx, id);
+  async remove(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    await this.find(requestContext, id);
     await this.prisma.client.integration.delete({ where: { id } });
-    await this.audit.log(ctx, 'integration.deleted', 'integration', id);
+    await this.audit.log(requestContext, 'integration.deleted', 'integration', id);
   }
 
   @Post(':id/test')
   @HttpCode(200)
   @RequirePermission('integrations:write')
-  async test(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    const integration = await this.find(ctx, id);
+  async test(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    const integration = await this.find(requestContext, id);
     const result = await checkConnection(
       integration.provider,
       integration.config as Record<string, string>,

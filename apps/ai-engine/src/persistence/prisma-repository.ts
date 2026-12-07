@@ -5,7 +5,7 @@ import type { Diagnosis, EngineRepository, EvidenceRecord, RankedHypothesis, Too
 
 export type EventPublisher = (event: InvestigationEvent) => Promise<void>;
 
-const json = (v: unknown) => v as Prisma.InputJsonValue;
+const json = (value: unknown) => value as Prisma.InputJsonValue;
 
 export class PrismaEngineRepository implements EngineRepository {
   constructor(
@@ -15,9 +15,15 @@ export class PrismaEngineRepository implements EngineRepository {
     private readonly publisher: EventPublisher,
   ) {}
 
-  async agentStarted(i: { investigationId: string; agent: string; iteration: number; objective: string }) {
+  async agentStarted(execution: { investigationId: string; agent: string; iteration: number; objective: string }) {
     const row = await this.prisma.agentExecution.create({
-      data: { organizationId: this.organizationId, investigationId: i.investigationId, agentName: i.agent, iteration: i.iteration, objective: i.objective },
+      data: {
+        organizationId: this.organizationId,
+        investigationId: execution.investigationId,
+        agentName: execution.agent,
+        iteration: execution.iteration,
+        objective: execution.objective,
+      },
     });
 
     return row.id;
@@ -25,39 +31,39 @@ export class PrismaEngineRepository implements EngineRepository {
 
   async agentFinished(
     id: string,
-    i: { status: 'COMPLETED' | 'PARTIAL' | 'FAILED'; result?: AgentResult; toolCalls: ToolCallLog[]; tokens: number; error?: string },
+    outcome: { status: 'COMPLETED' | 'PARTIAL' | 'FAILED'; result?: AgentResult; toolCalls: ToolCallLog[]; tokens: number; error?: string },
   ) {
     await this.prisma.agentExecution.update({
       where: { id },
       data: {
-        status: i.status,
-        summary: i.result?.summary ?? null,
-        output: i.result ? json(i.result) : Prisma.DbNull,
-        toolCalls: json(i.toolCalls),
-        toolCallCount: i.toolCalls.length,
-        tokens: i.tokens,
-        error: i.error ?? null,
+        status: outcome.status,
+        summary: outcome.result?.summary ?? null,
+        output: outcome.result ? json(outcome.result) : Prisma.DbNull,
+        toolCalls: json(outcome.toolCalls),
+        toolCallCount: outcome.toolCalls.length,
+        tokens: outcome.tokens,
+        error: outcome.error ?? null,
         completedAt: new Date(),
       },
     });
   }
 
-  async saveEvidence(investigationId: string, executionId: string | null, e: EvidenceRecord) {
+  async saveEvidence(investigationId: string, executionId: string | null, evidence: EvidenceRecord) {
     await this.prisma.evidence.create({
       data: {
-        id: e.id,
+        id: evidence.id,
         organizationId: this.organizationId,
         investigationId,
         agentExecutionId: executionId,
-        provider: e.provider,
-        integrationId: e.integrationId,
-        resource: e.resource,
-        type: e.type,
-        timestamp: new Date(e.timestamp),
-        content: json({ status: e.status, tool: e.tool, data: e.content }),
-        sourceReference: e.sourceReference || 'n/a',
-        collectedAt: new Date(e.collectedAt),
-        hash: e.hash,
+        provider: evidence.provider,
+        integrationId: evidence.integrationId,
+        resource: evidence.resource,
+        type: evidence.type,
+        timestamp: new Date(evidence.timestamp),
+        content: json({ status: evidence.status, tool: evidence.tool, data: evidence.content }),
+        sourceReference: evidence.sourceReference || 'n/a',
+        collectedAt: new Date(evidence.collectedAt),
+        hash: evidence.hash,
       },
     });
   }
@@ -70,20 +76,20 @@ export class PrismaEngineRepository implements EngineRepository {
     await this.prisma.$transaction([
       this.prisma.hypothesis.deleteMany({ where: { investigationId, iteration } }),
       this.prisma.hypothesis.createMany({
-        data: hyps.map((h) => ({
+        data: hyps.map((hypothesis) => ({
           organizationId: this.organizationId,
           investigationId,
           iteration,
-          rank: h.rank,
-          title: h.title,
-          description: h.description,
-          category: h.category,
-          supportingEvidenceIds: h.supportingEvidenceIds,
-          contradictingEvidenceIds: h.contradictingEvidenceIds,
-          confidence: h.confidence,
-          coverage: h.coverage,
-          score: h.score,
-          status: h.status,
+          rank: hypothesis.rank,
+          title: hypothesis.title,
+          description: hypothesis.description,
+          category: hypothesis.category,
+          supportingEvidenceIds: hypothesis.supportingEvidenceIds,
+          contradictingEvidenceIds: hypothesis.contradictingEvidenceIds,
+          confidence: hypothesis.confidence,
+          coverage: hypothesis.coverage,
+          score: hypothesis.score,
+          status: hypothesis.status,
         })),
       }),
     ]);
@@ -98,34 +104,34 @@ export class PrismaEngineRepository implements EngineRepository {
     );
   }
 
-  async createRecoveryPlan(i: { investigationId: string; draft: RecoveryPlanDraft }) {
+  async createRecoveryPlan(planRequest: { investigationId: string; draft: RecoveryPlanDraft }) {
     const incident = await this.prisma.incident.findUniqueOrThrow({ where: { id: this.incidentId }, select: { serviceId: true, environment: true } });
 
     return this.prisma.$transaction(async (tx) => {
-      const last = await tx.recoveryPlan.findFirst({ where: { investigationId: i.investigationId }, orderBy: { version: 'desc' } });
+      const last = await tx.recoveryPlan.findFirst({ where: { investigationId: planRequest.investigationId }, orderBy: { version: 'desc' } });
       const version = (last?.version ?? 0) + 1;
 
       if (last)
         await tx.recoveryPlan.updateMany({
-          where: { investigationId: i.investigationId, status: { in: ['DRAFT', 'PENDING_APPROVAL'] } },
+          where: { investigationId: planRequest.investigationId, status: { in: ['DRAFT', 'PENDING_APPROVAL'] } },
           data: { status: 'SUPERSEDED' },
         });
-      const steps = i.draft.steps.map((s) => ({ operation: s.operation, params: s.params, rationale: s.rationale }));
+      const steps = planRequest.draft.steps.map((step) => ({ operation: step.operation, params: step.params, rationale: step.rationale }));
       const created = await tx.recoveryPlan.create({
         data: {
           organizationId: this.organizationId,
-          investigationId: i.investigationId,
+          investigationId: planRequest.investigationId,
           serviceId: incident.serviceId,
           environment: incident.environment,
           version,
-          summary: i.draft.summary,
+          summary: planRequest.draft.summary,
           steps: json(steps),
-          preconditions: json(i.draft.preconditions),
-          risks: json(i.draft.risks),
-          riskLevel: i.draft.riskLevel,
-          expectedImpact: i.draft.expectedImpact,
-          verification: json(i.draft.verification),
-          rollbackStrategy: i.draft.rollbackStrategy,
+          preconditions: json(planRequest.draft.preconditions),
+          risks: json(planRequest.draft.risks),
+          riskLevel: planRequest.draft.riskLevel,
+          expectedImpact: planRequest.draft.expectedImpact,
+          verification: json(planRequest.draft.verification),
+          rollbackStrategy: planRequest.draft.rollbackStrategy,
           planHash: 'pending',
         },
       });
@@ -144,15 +150,15 @@ export class PrismaEngineRepository implements EngineRepository {
     });
   }
 
-  async updateUsage(investigationId: string, u: { llmCalls: number; toolCalls: number; totalTokens: number; costUsd: number | null; iterations: number }) {
+  async updateUsage(investigationId: string, usage: { llmCalls: number; toolCalls: number; totalTokens: number; costUsd: number | null; iterations: number }) {
     await this.prisma.investigation.update({
       where: { id: investigationId },
       data: {
-        llmCalls: u.llmCalls,
-        toolCalls: u.toolCalls,
-        totalTokens: u.totalTokens,
-        iterations: u.iterations,
-        ...(u.costUsd !== null ? { costUsd: u.costUsd } : {}),
+        llmCalls: usage.llmCalls,
+        toolCalls: usage.toolCalls,
+        totalTokens: usage.totalTokens,
+        iterations: usage.iterations,
+        ...(usage.costUsd !== null ? { costUsd: usage.costUsd } : {}),
       },
     });
   }

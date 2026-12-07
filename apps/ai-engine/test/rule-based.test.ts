@@ -12,7 +12,7 @@ const errors = (groups: object[]) => ({
 
 describe('Detectores do modo controlado', () => {
   it('ignora grupos de erro que pararam de ocorrer antes do fim da janela', () => {
-    const s = detectSignals([
+    const signals = detectSignals([
       errors([
         {
           sampleMessage: 'RangeError: Invalid currency code : BRLX',
@@ -33,11 +33,11 @@ describe('Detectores do modo controlado', () => {
       ]),
     ]);
 
-    expect(s.map((x) => x.category)).toEqual(['database_lock']);
+    expect(signals.map((signal) => signal.category)).toEqual(['database_lock']);
   });
 
   it('mapeia erros HTTP por rota/status medidos no Prometheus (limiar de 0,05/s)', () => {
-    const s = detectSignals([
+    const signals = detectSignals([
       {
         id: 'ev_q0000001',
         agent: 'metrics_analyst',
@@ -54,8 +54,8 @@ describe('Detectores do modo controlado', () => {
       },
     ]);
 
-    expect(s).toHaveLength(1);
-    expect(s[0]!.category).toBe('database_lock');
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.category).toBe('database_lock');
   });
 
   it('não gera sinal sem dados', () => {

@@ -49,7 +49,7 @@ export interface RecoveryDeps {
   markBlocked(plan: StoredPlan, approvalId: string, reason: string): Promise<void>;
   markRejected(plan: StoredPlan, approvalId: string): Promise<void>;
   markExecuting(plan: StoredPlan, approvalId: string): Promise<void>;
-  executeStep(step: PlanStep, ctx: { approvalId: string; planHash: string; plan: StoredPlan }): Promise<StepResult>;
+  executeStep(step: PlanStep, executionContext: { approvalId: string; planHash: string; plan: StoredPlan }): Promise<StepResult>;
   verify(plan: StoredPlan): Promise<VerificationResult>;
   finalize(plan: StoredPlan, approvalId: string, outcome: { steps: StepResult[]; verification: VerificationResult | null; success: boolean }): Promise<void>;
   publish(investigationId: string, type: InvestigationEventType, data: Record<string, unknown>): Promise<void>;

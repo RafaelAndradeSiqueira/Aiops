@@ -19,7 +19,7 @@ export const loadSession = (): Session | null => {
   }
 };
 
-export const saveSession = (s: Session | null) => (s ? sessionStorage.setItem(KEY, JSON.stringify(s)) : sessionStorage.removeItem(KEY));
+export const saveSession = (session: Session | null) => (session ? sessionStorage.setItem(KEY, JSON.stringify(session)) : sessionStorage.removeItem(KEY));
 
 export class ApiError extends Error {
   constructor(
@@ -31,36 +31,36 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init: { method?: string; body?: unknown; raw?: boolean } = {}): Promise<T> {
-  const s = loadSession();
-  const res = await fetch(`${API_URL}${path}`, {
+  const session = loadSession();
+  const response = await fetch(`${API_URL}${path}`, {
     method: init.method ?? 'GET',
     headers: {
       'content-type': 'application/json',
-      ...(s ? { authorization: `Bearer ${s.accessToken}`, 'x-organization-id': s.orgId } : {}),
+      ...(session ? { authorization: `Bearer ${session.accessToken}`, 'x-organization-id': session.orgId } : {}),
     },
     ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
   });
 
-  if (res.status === 401 && s) {
+  if (response.status === 401 && session) {
     saveSession(null);
     location.hash = '#/login';
   }
 
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string | string[] };
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { message?: string | string[] };
 
-    throw new ApiError(res.status, Array.isArray(body.message) ? body.message.join('; ') : (body.message ?? `HTTP ${res.status}`));
+    throw new ApiError(response.status, Array.isArray(body.message) ? body.message.join('; ') : (body.message ?? `HTTP ${response.status}`));
   }
 
-  if (res.status === 204) return undefined as T;
+  if (response.status === 204) return undefined as T;
 
-  return (init.raw ? res.text() : res.json()) as Promise<T>;
+  return (init.raw ? response.text() : response.json()) as Promise<T>;
 }
 
 export function eventsUrl(investigationId: string) {
-  const s = loadSession()!;
+  const session = loadSession()!;
 
-  return `${API_URL}/investigations/${investigationId}/events?access_token=${encodeURIComponent(s.accessToken)}&org=${encodeURIComponent(s.orgId)}`;
+  return `${API_URL}/investigations/${investigationId}/events?access_token=${encodeURIComponent(session.accessToken)}&org=${encodeURIComponent(session.orgId)}`;
 }
 
 export const can = (role: Role | undefined, permission: Permission) => role !== undefined && hasPermission(role, permission);

@@ -16,6 +16,7 @@ import { ProjectsController, ServicesController } from './modules/catalog.js';
 import { HealthController } from './modules/health.js';
 import { IncidentsController, InvestigationsController } from './modules/incidents.js';
 import { IntegrationsController } from './modules/integrations.js';
+import { LabController } from './modules/lab.js';
 import { OrganizationsController } from './modules/organizations.js';
 import { ReportsController } from './modules/reports.js';
 
@@ -30,6 +31,7 @@ import { ReportsController } from './modules/reports.js';
     ProjectsController,
     ServicesController,
     IntegrationsController,
+    LabController,
     IncidentsController,
     InvestigationsController,
     ApprovalsController,

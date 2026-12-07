@@ -54,6 +54,8 @@ A especificação completa (OpenAPI) é gerada pelo Swagger em **`http://localho
 | `GET /reports/dashboard` | read | Contadores, MTTR e incidentes recentes. |
 | `GET /reports/incidents/:id[?format=markdown]` | read | Relatório do incidente em JSON ou Markdown. |
 | `GET /audit-logs` | audit:read | Auditoria, com filtros. |
+| `GET /lab/scenarios` | read | Ambientes de laboratório (integrações `LAB_RECOVERY`) e o estado de cada cenário de falha. Não expõe token, causa raiz nem recuperação esperada. |
+| `POST /lab/environments/:targetId/scenarios/:scenarioId/{enable,disable}` | lab:trigger | Liga ou desliga um cenário de falha no ambiente. Só OWNER/ADMIN; o host passa pela allowlist de integrações e a ação é auditada (`lab.scenario.enabled`/`disabled`). |
 | `GET /health` | pública | Saúde do banco e do Redis (com latência). |
 | `GET /metrics` | pública | Métricas Prometheus da API. |
 

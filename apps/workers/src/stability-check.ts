@@ -30,8 +30,8 @@ export async function checkPostRecoveryStability(
   const hub = await McpHub.launch(servers);
 
   try {
-    const { envelope } = await hub.call('observability__get_service_metrics', { service: prometheusJob, windowMinutes: 5 });
-    const metrics = (envelope.data as { metrics?: MetricsSummary } | undefined)?.metrics ?? {};
+    const { envelope: metricsEnvelope } = await hub.call('observability__get_service_metrics', { service: prometheusJob, windowMinutes: 5 });
+    const metrics = (metricsEnvelope.data as { metrics?: MetricsSummary } | undefined)?.metrics ?? {};
     const p95 = metrics.p95_latency_seconds?.avg ?? null;
     const errorsIncludingConflicts = await hub.call('observability__query_metrics', {
       promql: `sum(rate(http_requests_total{job="${prometheusJob}",status=~"5..|409"}[5m])) / clamp_min(sum(rate(http_requests_total{job="${prometheusJob}"}[5m])), 0.001)`,
@@ -39,8 +39,12 @@ export async function checkPostRecoveryStability(
     const errorRate =
       (errorsIncludingConflicts.envelope.data as { result?: Array<{ value: number }> } | null)?.result?.[0]?.value ?? metrics.error_rate_ratio?.avg ?? null;
     const stable =
-      envelope.status === 'ok' && errorRate !== null && Number.isFinite(errorRate) && errorRate < MAX_ERROR_RATE && (p95 === null || p95 < MAX_P95_SECONDS);
-    const data = { status: envelope.status, errorRate, p95Seconds: p95, stable } as Prisma.InputJsonValue;
+      metricsEnvelope.status === 'ok' &&
+      errorRate !== null &&
+      Number.isFinite(errorRate) &&
+      errorRate < MAX_ERROR_RATE &&
+      (p95 === null || p95 < MAX_P95_SECONDS);
+    const data = { status: metricsEnvelope.status, errorRate, p95Seconds: p95, stable } as Prisma.InputJsonValue;
 
     await prisma.incidentHistory.create({
       data: {

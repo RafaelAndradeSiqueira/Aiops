@@ -66,10 +66,10 @@ describe('Criptografia de segredos (AES-256-GCM)', () => {
 
     expect(() => decryptSecret(enc, randomBytes(32).toString('base64'))).toThrow();
     const parts = enc.split('.');
-    const ct = Buffer.from(parts[3]!, 'base64');
+    const ciphertext = Buffer.from(parts[3]!, 'base64');
 
-    ct[0] = ct[0]! ^ 0xff;
-    parts[3] = ct.toString('base64');
+    ciphertext[0] = ciphertext[0]! ^ 0xff;
+    parts[3] = ciphertext.toString('base64');
     expect(() => decryptSecret(parts.join('.'), key)).toThrow();
   });
 });

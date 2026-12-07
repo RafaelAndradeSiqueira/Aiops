@@ -24,10 +24,10 @@ export function loadEnvFile(start = process.cwd()): string | undefined {
   return undefined;
 }
 
-const emptyToUndefined = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+const emptyToUndefined = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
 const optionalString = z.preprocess(emptyToUndefined, z.string().optional());
 const optionalUrl = z.preprocess(emptyToUndefined, z.url().optional());
-const intWithDefault = (d: number) => z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(d));
+const intWithDefault = (defaultValue: number) => z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(defaultValue));
 
 export const baseEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -51,7 +51,7 @@ export function redisConnectionOptions(redisUrl: string) {
 export const securityEnvSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET deve ter ao menos 32 caracteres'),
   JWT_EXPIRES_IN: z.string().default('8h'),
-  ENCRYPTION_KEY: z.string().refine((v) => Buffer.from(v, 'base64').length === 32, 'ENCRYPTION_KEY deve ser 32 bytes em base64'),
+  ENCRYPTION_KEY: z.string().refine((encodedKey) => Buffer.from(encodedKey, 'base64').length === 32, 'ENCRYPTION_KEY deve ser 32 bytes em base64'),
 });
 
 export const llmEnvSchema = z
@@ -79,9 +79,9 @@ export const llmEnvSchema = z
     LANGCHAIN_ENDPOINT: optionalUrl,
     LANGCHAIN_PROJECT: z.preprocess(emptyToUndefined, z.string().default('aiops-commander')),
   })
-  .superRefine((env, ctx) => {
+  .superRefine((env, refinement) => {
     if (env.LLM_MODE === 'openrouter' && !env.OPENROUTER_API_KEY) {
-      ctx.addIssue({
+      refinement.addIssue({
         code: 'custom',
         path: ['OPENROUTER_API_KEY'],
         message: 'OPENROUTER_API_KEY é obrigatório quando LLM_MODE=openrouter',
@@ -110,7 +110,7 @@ export function parseEnv<S extends z.ZodType>(schema: S, source: NodeJS.ProcessE
   const result = schema.safeParse(source);
 
   if (!result.success) {
-    throw new EnvValidationError(result.error.issues.map((i) => `${i.path.join('.') || '(raiz)'}: ${i.message}`));
+    throw new EnvValidationError(result.error.issues.map((issue) => `${issue.path.join('.') || '(raiz)'}: ${issue.message}`));
   }
 
   return result.data;

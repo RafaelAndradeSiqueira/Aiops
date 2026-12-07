@@ -52,19 +52,19 @@ function snapshot(
   };
 }
 
-const denied = (s: ExecutionSnapshot) => {
-  const r = checkExecutionAuthorization(s);
+const denied = (candidate: ExecutionSnapshot) => {
+  const result = checkExecutionAuthorization(candidate);
 
-  expect(r.ok).toBe(false);
+  expect(result.ok).toBe(false);
 
-  return r.ok ? '' : r.reason;
+  return result.ok ? '' : result.reason;
 };
 
 describe('checkExecutionAuthorization (regra obrigatória antes de qualquer execução)', () => {
   it('autoriza somente o caso íntegro', () => {
-    const r = checkExecutionAuthorization(snapshot());
+    const result = checkExecutionAuthorization(snapshot());
 
-    expect(r.ok).toBe(true);
+    expect(result.ok).toBe(true);
   });
 
   it('bloqueia sem aprovação APPROVED (pendente, rejeitada, invalidada)', () => {
@@ -127,11 +127,11 @@ describe('checkExecutionAuthorization (regra obrigatória antes de qualquer exec
       planVersion: 1,
       steps: [{ operation: 'reset_connection_pool', params: {} }] as never,
     };
-    const h = computePlanHash(base);
+    const hash = computePlanHash(base);
 
-    expect(computePlanHash({ ...base, environment: 'production' })).not.toBe(h);
-    expect(computePlanHash({ ...base, organizationId: OTHER_ORG })).not.toBe(h);
-    expect(computePlanHash({ ...base, planVersion: 2 })).not.toBe(h);
-    expect(computePlanHash({ ...base })).toBe(h);
+    expect(computePlanHash({ ...base, environment: 'production' })).not.toBe(hash);
+    expect(computePlanHash({ ...base, organizationId: OTHER_ORG })).not.toBe(hash);
+    expect(computePlanHash({ ...base, planVersion: 2 })).not.toBe(hash);
+    expect(computePlanHash({ ...base })).toBe(hash);
   });
 });

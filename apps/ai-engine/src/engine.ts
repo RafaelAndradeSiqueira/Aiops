@@ -3,18 +3,17 @@ import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
 import type { PrismaClient } from '@aiops/database';
 import type { LlmEnv } from '@aiops/config';
 import { healthAllowedHosts, isAllowedHealthUrl } from '@aiops/shared-schemas';
-import type { IncidentContext } from './prompts/v1/shared.js';
+import type { IncidentContext } from './prompts/shared.js';
 import { approvalThreadId, buildApprovalGraph } from './graph/approval/graph.js';
 import type { HumanDecision } from './graph/approval/state.js';
 import { buildInvestigationGraph } from './graph/investigation/graph.js';
 import type { PlanRef } from './graph/investigation/state.js';
-import { createLlmClient } from './llm/factory.js';
+import { createLlmClient } from './llm/openrouter.js';
 import { Budget, withBudget, type LlmClient } from './llm/types.js';
 import { McpHub } from './mcp/hub.js';
-import { buildReadServers, buildRecoveryServer, integrationIdsByServer } from './mcp/launch-config.js';
+import { buildReadServers, buildRecoveryServer, integrationIdsByServer, loadIntegrations } from './mcp/launch-config.js';
 import type { EmbeddingProvider } from './memory/embeddings.js';
 import { recallSimilarIncidents } from './memory/incident-memory.js';
-import { loadIntegrations } from './persistence/integrations.js';
 import { PrismaEngineRepository, type EventPublisher } from './persistence/prisma-repository.js';
 import { createPrismaRecoveryDeps } from './recovery/prisma-recovery.js';
 
@@ -42,23 +41,23 @@ export async function createPostgresCheckpointer(connectionString: string): Prom
 }
 
 export class InvestigationEngine {
-  constructor(private readonly o: EngineOptions) {}
+  constructor(private readonly options: EngineOptions) {}
 
   private integrations(organizationId: string) {
-    return loadIntegrations(this.o.prisma, organizationId, this.o.encryptionKey);
+    return loadIntegrations(this.options.prisma, organizationId, this.options.encryptionKey);
   }
 
   private async serviceLabels(organizationId: string): Promise<string[]> {
-    const services = await this.o.prisma.service.findMany({ where: { organizationId }, select: { name: true, telemetry: true } });
+    const services = await this.options.prisma.service.findMany({ where: { organizationId }, select: { name: true, telemetry: true } });
 
     return [
       ...new Set(
-        services.flatMap((s) =>
+        services.flatMap((service) =>
           [
-            s.name,
-            (s.telemetry as { prometheusJob?: string; lokiService?: string }).prometheusJob,
-            (s.telemetry as { lokiService?: string }).lokiService,
-          ].filter((v): v is string => Boolean(v)),
+            service.name,
+            (service.telemetry as { prometheusJob?: string; lokiService?: string }).prometheusJob,
+            (service.telemetry as { lokiService?: string }).lokiService,
+          ].filter((label): label is string => Boolean(label)),
         ),
       ),
     ];
@@ -66,32 +65,32 @@ export class InvestigationEngine {
 
   private approvalGraph() {
     const deps = createPrismaRecoveryDeps({
-      prisma: this.o.prisma,
-      publisher: this.o.publisher,
-      approvalTtlMinutes: this.o.approvalTtlMinutes ?? 60,
-      verification: this.o.verification ?? { attempts: 8, intervalMs: 15_000 },
-      onRecovered: this.o.onRecovered,
+      prisma: this.options.prisma,
+      publisher: this.options.publisher,
+      approvalTtlMinutes: this.options.approvalTtlMinutes ?? 60,
+      verification: this.options.verification ?? { attempts: 8, intervalMs: 15_000 },
+      onRecovered: this.options.onRecovered,
       healthCheck: async (url) => {
-        if (!isAllowedHealthUrl(url, this.o.healthAllowedHosts ?? healthAllowedHosts(undefined))) return false;
+        if (!isAllowedHealthUrl(url, this.options.healthAllowedHosts ?? healthAllowedHosts(undefined))) return false;
 
         try {
-          const res = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'manual' });
-          const body = (await res.json().catch(() => ({}))) as { status?: string };
+          const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'manual' });
+          const body = (await response.json().catch(() => ({}))) as { status?: string };
 
-          return res.ok && (body.status === undefined || body.status === 'ok');
+          return response.ok && (body.status === undefined || body.status === 'ok');
         } catch {
           return false;
         }
       },
       recoveryHub: async (organizationId) => McpHub.launch([buildRecoveryServer(await this.integrations(organizationId))]),
       observabilityHub: async (organizationId, services) => {
-        const servers = buildReadServers(await this.integrations(organizationId), services).filter((s) => s.name === 'observability');
+        const servers = buildReadServers(await this.integrations(organizationId), services).filter((server) => server.name === 'observability');
 
         return McpHub.launch(servers);
       },
     });
 
-    return buildApprovalGraph(deps, this.o.checkpointer);
+    return buildApprovalGraph(deps, this.options.checkpointer);
   }
 
   async startApproval(plan: PlanRef): Promise<void> {
@@ -112,52 +111,49 @@ export class InvestigationEngine {
 
     if (!state.next.includes('wait_decision'))
       throw new Error(`Grafo de aprovação do plano ${planId} não está aguardando decisão (next=${state.next.join(',') || 'fim'})`);
-    const out = await graph.invoke(new Command({ resume: decision }), config);
+    const finalState = await graph.invoke(new Command({ resume: decision }), config);
 
-    return { outcome: out.outcome, reason: out.reason };
+    return { outcome: finalState.outcome, reason: finalState.reason };
   }
 
-  async runInvestigation(investigationId: string, opts: { finalAttempt?: boolean } = {}) {
-    const finalAttempt = opts.finalAttempt ?? true;
-    const { prisma } = this.o;
-    const inv = await prisma.investigation.findUniqueOrThrow({ where: { id: investigationId }, include: { incident: { include: { service: true } } } });
-
-    if (['COMPLETED', 'FAILED', 'CANCELLED', 'AWAITING_APPROVAL', 'EXECUTING'].includes(inv.status)) return { skipped: true, status: inv.status };
-    const { incident } = inv;
-    const integrations = await this.integrations(inv.organizationId);
-    const repo = new PrismaEngineRepository(prisma, inv.organizationId, incident.id, this.o.publisher);
-    const budget = new Budget({
-      maxLlmCalls: this.o.llmEnv.INVESTIGATION_MAX_LLM_CALLS,
-      maxTokens: this.o.llmEnv.INVESTIGATION_MAX_TOKENS,
-      pricePerMTokIn: this.o.pricePerMTok?.input,
-      pricePerMTokOut: this.o.pricePerMTok?.output,
+  async runInvestigation(investigationId: string, runOptions: { finalAttempt?: boolean } = {}) {
+    const finalAttempt = runOptions.finalAttempt ?? true;
+    const { prisma } = this.options;
+    const investigation = await prisma.investigation.findUniqueOrThrow({
+      where: { id: investigationId },
+      include: { incident: { include: { service: true } } },
     });
-    const base = this.o.llmClient ?? createLlmClient(this.o.llmEnv);
-    const llm = withBudget(base, budget);
+
+    if (['COMPLETED', 'FAILED', 'CANCELLED', 'AWAITING_APPROVAL', 'EXECUTING'].includes(investigation.status))
+      return { skipped: true, status: investigation.status };
+    const { incident } = investigation;
+    const integrations = await this.integrations(investigation.organizationId);
+    const repo = new PrismaEngineRepository(prisma, investigation.organizationId, incident.id, this.options.publisher);
+    const budget = new Budget({
+      maxLlmCalls: this.options.llmEnv.INVESTIGATION_MAX_LLM_CALLS,
+      maxTokens: this.options.llmEnv.INVESTIGATION_MAX_TOKENS,
+      pricePerMTokIn: this.options.pricePerMTok?.input,
+      pricePerMTokOut: this.options.pricePerMTok?.output,
+    });
+    const llm = withBudget(this.options.llmClient ?? createLlmClient(this.options.llmEnv), budget);
 
     await prisma.$transaction([
       prisma.investigation.update({
-        where: { id: inv.id },
-        data: { status: 'RUNNING', startedAt: inv.startedAt ?? new Date(), llmMode: llm.mode, model: llm.model },
+        where: { id: investigation.id },
+        data: { status: 'RUNNING', startedAt: investigation.startedAt ?? new Date(), llmMode: llm.mode, model: llm.model },
       }),
       prisma.incident.update({ where: { id: incident.id }, data: { status: 'INVESTIGATING' } }),
     ]);
 
     const telemetry = (incident.service.telemetry ?? {}) as Record<string, unknown>;
     const serviceLabel = (telemetry.prometheusJob as string | undefined) ?? incident.service.name;
-    let similar: IncidentContext['similarIncidents'] = [];
-
-    try {
-      similar = await recallSimilarIncidents(prisma, this.o.embeddings, inv.organizationId, {
-        id: incident.id,
-        serviceName: incident.service.name,
-        environment: incident.environment,
-        title: incident.title,
-        description: incident.description,
-      });
-    } catch {
-      similar = [];
-    }
+    const similar = await recallSimilarIncidents(prisma, this.options.embeddings, investigation.organizationId, {
+      id: incident.id,
+      serviceName: incident.service.name,
+      environment: incident.environment,
+      title: incident.title,
+      description: incident.description,
+    }).catch((): IncidentContext['similarIncidents'] => []);
 
     const context: IncidentContext = {
       incidentId: incident.id,
@@ -170,7 +166,7 @@ export class InvestigationEngine {
       similarIncidents: similar,
     };
 
-    const hub = await McpHub.launch(buildReadServers(integrations, await this.serviceLabels(inv.organizationId)));
+    const hub = await McpHub.launch(buildReadServers(integrations, await this.serviceLabels(investigation.organizationId)));
 
     try {
       const graph = buildInvestigationGraph(
@@ -180,45 +176,45 @@ export class InvestigationEngine {
           hub,
           repo,
           integrationIds: integrationIdsByServer(integrations),
-          maxIterations: this.o.llmEnv.INVESTIGATION_MAX_ITERATIONS,
-          maxToolCalls: this.o.llmEnv.AGENT_MAX_TOOL_CALLS,
+          maxIterations: this.options.llmEnv.INVESTIGATION_MAX_ITERATIONS,
+          maxToolCalls: this.options.llmEnv.AGENT_MAX_TOOL_CALLS,
         },
-        this.o.checkpointer,
+        this.options.checkpointer,
       );
-      const config = { configurable: { thread_id: inv.threadId }, recursionLimit: 60 };
+      const config = { configurable: { thread_id: investigation.threadId }, recursionLimit: 60 };
       const existing = await graph.getState(config);
       const finished = existing.next.length === 0 && existing.values?.outcome;
-      const out = finished
+      const finalState = finished
         ? existing.values
         : existing.next.length > 0
           ? await graph.invoke(null, config)
-          : await graph.invoke({ investigationId: inv.id, incident: context }, config);
+          : await graph.invoke({ investigationId: investigation.id, incident: context }, config);
 
-      if (out.outcome === 'awaiting_approval' && out.recoveryPlan) {
-        await this.ensureApproval(out.recoveryPlan as PlanRef);
+      if (finalState.outcome === 'awaiting_approval' && finalState.recoveryPlan) {
+        await this.ensureApproval(finalState.recoveryPlan as PlanRef);
       } else {
         await prisma.$transaction([
-          prisma.investigation.update({ where: { id: inv.id }, data: { status: 'COMPLETED', completedAt: new Date() } }),
+          prisma.investigation.update({ where: { id: investigation.id }, data: { status: 'COMPLETED', completedAt: new Date() } }),
           prisma.incident.update({ where: { id: incident.id }, data: { status: 'OPEN' } }),
         ]);
-        await repo.publish(inv.id, 'investigation.completed', { outcome: out.outcome });
+        await repo.publish(investigation.id, 'investigation.completed', { outcome: finalState.outcome });
       }
 
-      return { skipped: false, outcome: out.outcome, usage: budget.snapshot() };
-    } catch (err) {
-      const message = (err as Error).message.slice(0, 1000);
+      return { skipped: false, outcome: finalState.outcome, usage: budget.snapshot() };
+    } catch (investigationError) {
+      const message = (investigationError as Error).message.slice(0, 1000);
 
       if (!finalAttempt) {
         await prisma.investigation.update({
-          where: { id: inv.id },
+          where: { id: investigation.id },
           data: { status: 'QUEUED', error: `Tentativa falhou (será retomada do checkpoint): ${message}` },
         });
-        await repo.publish(inv.id, 'investigation.retrying', { error: message });
-        throw err;
+        await repo.publish(investigation.id, 'investigation.retrying', { error: message });
+        throw investigationError;
       }
 
       await prisma.investigation.update({
-        where: { id: inv.id },
+        where: { id: investigation.id },
         data: {
           status: 'FAILED',
           error: message,
@@ -229,8 +225,8 @@ export class InvestigationEngine {
         },
       });
       await prisma.incident.update({ where: { id: incident.id }, data: { status: 'OPEN' } });
-      await repo.publish(inv.id, 'investigation.failed', { error: message });
-      throw err;
+      await repo.publish(investigation.id, 'investigation.failed', { error: message });
+      throw investigationError;
     } finally {
       await hub.close();
     }

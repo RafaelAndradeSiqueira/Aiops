@@ -22,7 +22,7 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { Observable } from 'rxjs';
 import { AllowQueryToken, Ctx, RequirePermission, type RequestContext } from '../common/context.js';
-import { AuditService } from '../common/audit.service.js';
+import { AuditService, userHistoryEntry } from '../common/audit.service.js';
 import { EventsService } from '../common/events.service.js';
 import { paginate } from '../common/pagination.js';
 import { QueueService } from '../common/queue.service.js';
@@ -69,8 +69,8 @@ export class IncidentsController {
     @Inject(QueueService) private readonly queues: QueueService,
   ) {}
 
-  private async find(ctx: RequestContext, id: string) {
-    const incident = await this.prisma.client.incident.findFirst({ where: { id, organizationId: ctx.organizationId } });
+  private async find(requestContext: RequestContext, id: string) {
+    const incident = await this.prisma.client.incident.findFirst({ where: { id, organizationId: requestContext.organizationId } });
 
     if (!incident) throw new NotFoundException('Incidente não encontrado');
 
@@ -78,10 +78,10 @@ export class IncidentsController {
   }
 
   @Get()
-  async list(@Ctx() ctx: RequestContext, @Query() query: ListIncidentsQuery) {
+  async list(@Ctx() requestContext: RequestContext, @Query() query: ListIncidentsQuery) {
     const { skip, take, page, pageSize } = paginate(query);
     const where: Prisma.IncidentWhereInput = {
-      organizationId: ctx.organizationId,
+      organizationId: requestContext.organizationId,
       ...(query.status ? { status: query.status } : {}),
       ...(query.severity ? { severity: query.severity } : {}),
       ...(query.serviceId ? { serviceId: query.serviceId } : {}),
@@ -106,45 +106,37 @@ export class IncidentsController {
 
   @Post()
   @RequirePermission('incidents:write')
-  async create(@Ctx() ctx: RequestContext, @Body() dto: CreateIncidentDto) {
-    const service = await this.prisma.client.service.findFirst({ where: { id: dto.serviceId, organizationId: ctx.organizationId } });
+  async create(@Ctx() requestContext: RequestContext, @Body() dto: CreateIncidentDto) {
+    const service = await this.prisma.client.service.findFirst({ where: { id: dto.serviceId, organizationId: requestContext.organizationId } });
 
     if (!service) throw new NotFoundException('Serviço não encontrado');
     const incident = await this.prisma.client.$transaction(async (tx) => {
       const created = await tx.incident.create({
         data: {
-          organizationId: ctx.organizationId,
+          organizationId: requestContext.organizationId,
           serviceId: service.id,
           title: dto.title,
           description: dto.description,
           severity: dto.severity,
           environment: service.environment,
-          createdById: ctx.userId,
+          createdById: requestContext.userId,
         },
       });
 
-      await tx.incidentHistory.create({
-        data: {
-          organizationId: ctx.organizationId,
-          incidentId: created.id,
-          eventType: 'incident.created',
-          message: `Incidente aberto (${dto.severity})`,
-          actorUserId: ctx.userId,
-        },
-      });
+      await tx.incidentHistory.create({ data: userHistoryEntry(requestContext, created.id, 'incident.created', `Incidente aberto (${dto.severity})`) });
 
       return created;
     });
 
-    await this.audit.log(ctx, 'incident.created', 'incident', incident.id, { severity: dto.severity, serviceId: service.id });
+    await this.audit.log(requestContext, 'incident.created', 'incident', incident.id, { severity: dto.severity, serviceId: service.id });
 
     return incident;
   }
 
   @Get(':id')
-  async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+  async get(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     const incident = await this.prisma.client.incident.findFirst({
-      where: { id, organizationId: ctx.organizationId },
+      where: { id, organizationId: requestContext.organizationId },
       include: {
         service: { include: { project: { select: { id: true, name: true } } } },
         investigations: {
@@ -174,41 +166,35 @@ export class IncidentsController {
 
   @Patch(':id')
   @RequirePermission('incidents:write')
-  async update(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateIncidentDto) {
-    const current = await this.find(ctx, id);
+  async update(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateIncidentDto) {
+    const current = await this.find(requestContext, id);
 
     if (dto.status && ['RECOVERING', 'AWAITING_APPROVAL'].includes(current.status))
       throw new ConflictException('Incidente com recuperação em andamento não pode mudar de status manualmente');
     const updated = await this.prisma.client.$transaction(async (tx) => {
       const incident = await tx.incident.update({ where: { id }, data: { ...dto, ...(dto.status === 'RESOLVED' ? { resolvedAt: new Date() } : {}) } });
 
-      await tx.incidentHistory.create({
-        data: {
-          organizationId: ctx.organizationId,
-          incidentId: id,
-          eventType: 'incident.updated',
-          message: `Atualizado: ${Object.entries(dto)
-            .map(([k, v]) => `${k}=${v}`)
-            .join(', ')}`,
-          actorUserId: ctx.userId,
-        },
-      });
+      const changes = Object.entries(dto)
+        .map(([field, value]) => `${field}=${value}`)
+        .join(', ');
+
+      await tx.incidentHistory.create({ data: userHistoryEntry(requestContext, id, 'incident.updated', `Atualizado: ${changes}`) });
 
       return incident;
     });
 
-    await this.audit.log(ctx, 'incident.updated', 'incident', id, { ...dto });
+    await this.audit.log(requestContext, 'incident.updated', 'incident', id, { ...dto });
 
     return updated;
   }
 
   @Post(':id/investigations')
   @RequirePermission('investigations:start')
-  async startInvestigation(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: StartInvestigationDto) {
-    const incident = await this.find(ctx, id);
+  async startInvestigation(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: StartInvestigationDto) {
+    const incident = await this.find(requestContext, id);
 
     if (['RESOLVED', 'CLOSED'].includes(incident.status)) throw new BadRequestException('Incidente já encerrado');
-    const idempotencyKey = `${ctx.organizationId}:${dto.idempotencyKey ?? randomUUID()}`;
+    const idempotencyKey = `${requestContext.organizationId}:${dto.idempotencyKey ?? randomUUID()}`;
     const replay = await this.prisma.client.investigation.findUnique({ where: { idempotencyKey } });
 
     if (replay) return replay;
@@ -222,33 +208,26 @@ export class IncidentsController {
       const created = await tx.investigation.create({
         data: {
           id: investigationId,
-          organizationId: ctx.organizationId,
+          organizationId: requestContext.organizationId,
           incidentId: id,
           threadId: `investigation:${investigationId}`,
           idempotencyKey,
           llmMode,
           model: llmMode === 'openrouter' ? (env.OPENROUTER_MODEL ?? null) : null,
-          startedById: ctx.userId,
+          startedById: requestContext.userId,
         },
       });
 
       await tx.incident.update({ where: { id }, data: { status: 'INVESTIGATING' } });
       await tx.incidentHistory.create({
-        data: {
-          organizationId: ctx.organizationId,
-          incidentId: id,
-          eventType: 'investigation.queued',
-          message: `Investigação enfileirada (modo ${llmMode})`,
-          data: { investigationId },
-          actorUserId: ctx.userId,
-        },
+        data: userHistoryEntry(requestContext, id, 'investigation.queued', `Investigação enfileirada (modo ${llmMode})`, { investigationId }),
       });
 
       return created;
     });
 
     await this.queues.add(QUEUES.investigation, 'investigate', { investigationId }, investigationId);
-    await this.audit.log(ctx, 'investigation.started', 'investigation', investigationId, { incidentId: id, llmMode });
+    await this.audit.log(requestContext, 'investigation.started', 'investigation', investigationId, { incidentId: id, llmMode });
 
     return investigation;
   }
@@ -263,16 +242,19 @@ export class InvestigationsController {
     @Inject(EventsService) private readonly events: EventsService,
   ) {}
 
-  private async assertOwned(ctx: RequestContext, id: string) {
-    const investigation = await this.prisma.client.investigation.findFirst({ where: { id, organizationId: ctx.organizationId }, select: { id: true } });
+  private async assertOwned(requestContext: RequestContext, id: string) {
+    const investigation = await this.prisma.client.investigation.findFirst({
+      where: { id, organizationId: requestContext.organizationId },
+      select: { id: true },
+    });
 
     if (!investigation) throw new NotFoundException('Investigação não encontrada');
   }
 
   @Get()
-  list(@Ctx() ctx: RequestContext, @Query('incidentId') incidentId?: string) {
+  list(@Ctx() requestContext: RequestContext, @Query('incidentId') incidentId?: string) {
     return this.prisma.client.investigation.findMany({
-      where: { organizationId: ctx.organizationId, ...(incidentId ? { incidentId } : {}) },
+      where: { organizationId: requestContext.organizationId, ...(incidentId ? { incidentId } : {}) },
       orderBy: { createdAt: 'desc' },
       take: 100,
       include: { incident: { select: { id: true, title: true, severity: true } } },
@@ -280,9 +262,9 @@ export class InvestigationsController {
   }
 
   @Get(':id')
-  async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+  async get(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
     const investigation = await this.prisma.client.investigation.findFirst({
-      where: { id, organizationId: ctx.organizationId },
+      where: { id, organizationId: requestContext.organizationId },
       include: {
         incident: { include: { service: { select: { id: true, name: true, environment: true } } } },
         agentExecutions: { orderBy: { startedAt: 'asc' } },
@@ -298,11 +280,11 @@ export class InvestigationsController {
   }
 
   @Get(':id/evidences')
-  async evidences(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    await this.assertOwned(ctx, id);
+  async evidences(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    await this.assertOwned(requestContext, id);
 
     return this.prisma.client.evidence.findMany({
-      where: { investigationId: id, organizationId: ctx.organizationId },
+      where: { investigationId: id, organizationId: requestContext.organizationId },
       orderBy: { collectedAt: 'asc' },
       include: { agentExecution: { select: { agentName: true } } },
     });
@@ -310,8 +292,8 @@ export class InvestigationsController {
 
   @Sse(':id/events')
   @AllowQueryToken()
-  async stream(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string): Promise<Observable<MessageEvent>> {
-    await this.assertOwned(ctx, id);
+  async stream(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string): Promise<Observable<MessageEvent>> {
+    await this.assertOwned(requestContext, id);
 
     return new Observable<MessageEvent>((subscriber) => {
       let unsubscribe: (() => Promise<void>) | null = null;
@@ -323,7 +305,7 @@ export class InvestigationsController {
           unsubscribe = stop;
           subscriber.next({ type: 'ready', data: { investigationId: id } });
         })
-        .catch((err: unknown) => subscriber.error(err));
+        .catch((subscriptionError: unknown) => subscriber.error(subscriptionError));
 
       return () => {
         clearInterval(heartbeat);

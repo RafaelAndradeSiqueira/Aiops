@@ -8,14 +8,14 @@ import type { McpHub } from '../src/mcp/hub.js';
 import type { EngineRepository } from '../src/persistence/ports.js';
 
 function memoryRepo() {
-  const started: Array<{ investigationId: string; agent: string; iteration: number; objective: string }> = [];
+  const startedAgents: Array<{ investigationId: string; agent: string; iteration: number; objective: string }> = [];
   const events: string[] = [];
-  let exec = 0;
+  let executionCount = 0;
   const repo: EngineRepository = {
     agentStarted: async (input) => {
-      started.push(input);
+      startedAgents.push(input);
 
-      return `exec_${++exec}`;
+      return `exec_${++executionCount}`;
     },
     agentFinished: async () => {},
     saveEvidence: async () => {},
@@ -29,7 +29,7 @@ function memoryRepo() {
     },
   };
 
-  return { repo, started, events };
+  return { repo, started: startedAgents, events };
 }
 
 function quietHub(): McpHub {
@@ -70,20 +70,22 @@ describe('Incident Investigation Graph (estado zod + nós em fábricas)', () => 
       new MemorySaver(),
     );
     const config = { configurable: { thread_id: 'inv_1' }, recursionLimit: 60 };
-    const out = await graph.invoke({ investigationId: 'inv_1', incident }, config);
+    const finalState = await graph.invoke({ investigationId: 'inv_1', incident }, config);
 
-    const firstRound = started.filter((s) => s.iteration === 1);
+    const firstRound = started.filter((execution) => execution.iteration === 1);
 
-    expect(new Set(firstRound.map((s) => s.agent))).toEqual(new Set(['log_analyst', 'metrics_analyst', 'deployment_analyst', 'database_analyst']));
-    expect(firstRound.every((s) => s.investigationId === 'inv_1' && s.objective.length > 0)).toBe(true);
+    expect(new Set(firstRound.map((execution) => execution.agent))).toEqual(
+      new Set(['log_analyst', 'metrics_analyst', 'deployment_analyst', 'database_analyst']),
+    );
+    expect(firstRound.every((execution) => execution.investigationId === 'inv_1' && execution.objective.length > 0)).toBe(true);
 
-    expect(out.outcome).toBe('inconclusive');
-    expect(out.iteration).toBe(2);
+    expect(finalState.outcome).toBe('inconclusive');
+    expect(finalState.iteration).toBe(2);
     expect(events).toContain('investigation.reinvestigate');
 
-    expect(out.reports).toHaveLength(started.length);
-    expect(out.evidence.length).toBeGreaterThan(0);
-    expect(new Set(out.evidence.map((e) => e.id)).size).toBe(out.evidence.length);
+    expect(finalState.reports).toHaveLength(started.length);
+    expect(finalState.evidence.length).toBeGreaterThan(0);
+    expect(new Set(finalState.evidence.map((evidence) => evidence.id)).size).toBe(finalState.evidence.length);
 
     const saved = await graph.getState(config);
 

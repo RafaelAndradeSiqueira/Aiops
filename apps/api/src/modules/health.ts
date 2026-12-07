@@ -34,32 +34,32 @@ export class HealthController {
 
   @Public()
   @Get('health')
-  async health(@Res({ passthrough: true }) res: Response) {
-    const check = async (fn: () => Promise<unknown>) => {
-      const t = Date.now();
+  async health(@Res({ passthrough: true }) response: Response) {
+    const check = async (probe: () => Promise<unknown>) => {
+      const startedAt = Date.now();
 
       try {
-        await fn();
+        await probe();
 
-        return { status: 'up', latencyMs: Date.now() - t };
+        return { status: 'up', latencyMs: Date.now() - startedAt };
       } catch {
-        return { status: 'down', latencyMs: Date.now() - t };
+        return { status: 'down', latencyMs: Date.now() - startedAt };
       }
     };
 
     const [database, redis] = await Promise.all([
       check(() => this.prisma.client.$queryRaw`SELECT 1`),
       check(() =>
-        this.queues.ping().then((ok) => {
-          if (!ok) throw new Error('redis');
+        this.queues.ping().then((reachable) => {
+          if (!reachable) throw new Error('redis');
         }),
       ),
     ]);
-    const ok = database.status === 'up' && redis.status === 'up';
+    const healthy = database.status === 'up' && redis.status === 'up';
 
-    res.status(ok ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
+    response.status(healthy ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
 
-    return { status: ok ? 'ok' : 'degraded', checks: { database, redis }, uptimeSeconds: Math.round(process.uptime()) };
+    return { status: healthy ? 'ok' : 'degraded', checks: { database, redis }, uptimeSeconds: Math.round(process.uptime()) };
   }
 
   @Public()

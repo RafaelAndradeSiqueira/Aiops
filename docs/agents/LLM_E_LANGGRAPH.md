@@ -8,32 +8,30 @@ O `apps/ai-engine` segue o padrão do projeto de referência `03-medical-appoint
 apps/ai-engine/
 ├── langgraph.json                      # grafos expostos ao LangGraph Studio (`pnpm langgraph:serve`)
 └── src/
-    ├── config.ts                       # ModelConfig + buildModelConfig(env)
-    ├── services/openRouterService.ts   # ChatOpenAI → OpenRouter; generateStructured (createAgent + providerStrategy)
-    ├── prompts/v1/                     # prompts versionados (JSON) + schema de saída de cada agente
+    ├── prompts/                        # prompts + schema de saída de cada agente
     │   ├── shared.ts                   # SECURITY_RULES, untrusted(), incidentPayload(), IncidentContext
     │   ├── supervisor.ts               # getSystemPrompt / getUserPromptTemplate / SupervisorPlanSchema
     │   ├── investigator.ts             # + getFinalReportPrompt / AgentResultSchema
     │   ├── rootCause.ts                # RootCauseAnalysisSchema
     │   └── recoveryPlanner.ts          # RecoveryPlanSchema (catálogo fechado)
-    ├── llm/openrouter.ts               # OpenRouterLlmClient: adapta o serviço à interface LlmClient
+    ├── llm/openrouter.ts               # buildModelConfig, createLlmClient e OpenRouterLlmClient (ChatOpenAI → OpenRouter)
     └── graph/
         ├── factory.ts                  # grafos para o Studio (validation, investigation)
-        ├── validation/{state,graph}.ts + nodes/*Node.ts
-        ├── investigation/{state,runtime,graph}.ts + nodes/*Node.ts
-        └── approval/{state,graph}.ts + nodes/*Node.ts
+        ├── validation/{state,graph}.ts     # nós definidos no graph.ts
+        ├── investigation/{state,graph}.ts
+        └── approval/{state,graph}.ts
 ```
 
-## OpenRouter (`config.ts` + `OpenRouterService`)
+## OpenRouter (`llm/openrouter.ts`)
 
 - `buildModelConfig(env)` lê somente o ambiente validado por Zod (`@aiops/config`) e falha explicitamente sem `OPENROUTER_API_KEY`.
-- `OpenRouterService` cria um `ChatOpenAI` com `configuration.baseURL = OPENROUTER_BASE_URL`, cabeçalhos `HTTP-Referer`/`X-Title` e `modelKwargs = { models, provider }`:
+- `OpenRouterLlmClient` cria um `ChatOpenAI` com `configuration.baseURL = OPENROUTER_BASE_URL`, cabeçalhos `HTTP-Referer`/`X-Title` e `modelKwargs = { models, provider }`:
   - `models`: `OPENROUTER_MODEL` seguido de `OPENROUTER_FALLBACK_MODELS` (a OpenRouter tenta em ordem);
   - `provider.sort.by`: `OPENROUTER_PROVIDER_SORT` (`price`, `throughput` ou `latency`).
-- `generateStructured(system, user, schema)` e `generateStructuredFromMessages(messages, schema)` usam `createAgent({ model, tools: [], responseFormat: providerStrategy(schema) })` (ou `toolStrategy` com `LLM_STRUCTURED_STRATEGY=tool`, para modelos sem JSON schema nativo). Retornam `{ success, data }` ou `{ success: false, error }`, como na referência, e o resultado é revalidado com o schema do domínio.
+- `structured(messages, schema)` usa `createAgent({ model, tools: [], responseFormat: providerStrategy(schema) })` (ou `toolStrategy` com `LLM_STRUCTURED_STRATEGY=tool`, para modelos sem JSON schema nativo). O resultado é revalidado com o schema do domínio; em falha, lança erro com os tokens gastos anexados (`usage`), que o orçamento contabiliza.
 - `chatWithTools(messages, tools)` faz uma rodada de tool calling com `bindTools` e **não executa** as ferramentas.
 
-## Prompts versionados (`prompts/v1`)
+## Prompts versionados (`prompts/`)
 
 Cada agente tem `getSystemPrompt()` e `getUserPromptTemplate(...)` que retornam `JSON.stringify({ role, task, rules, ... })`, e o schema Zod da sua saída no mesmo arquivo. Para mudar o comportamento, crie `prompts/v2` e troque o import nos agentes; os nós dos grafos não mudam.
 
@@ -43,7 +41,7 @@ Todo texto vindo de fora (descrição do incidente, relatórios, memória de inc
 
 - Estado em `z.object(...)` com `registry` de `@langchain/langgraph/zod` para reducers (`concat` em `reports`, `evidence`, `validationNotes` e `reasons`); `new StateGraph({ stateSchema })`.
 - Objetos de domínio usam `z.custom<T>()`: já foram validados pelos contratos e não devem ser reescritos pela validação de estado do LangGraph.
-- Cada nó é uma fábrica `createXNode(deps)` em `nodes/xNode.ts`. O grafo de investigação compartilha um `InvestigationRuntime` (registro de evidências da execução e helpers de persistência).
+- Os nós de cada grafo são funções definidas no próprio `graph.ts`; os que precisam de dependências são closures dentro de `buildXGraph(deps)`. O grafo de investigação mantém ali o registro de evidências da execução.
 - Os nomes de nós e canais são os mesmos da versão anterior (Annotation), então checkpoints já gravados no `PostgresSaver` continuam retomáveis.
 
 ## LangGraph Studio

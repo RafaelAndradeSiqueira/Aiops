@@ -13,6 +13,7 @@ export const PERMISSIONS = {
   'investigations:start': ['OWNER', 'ADMIN', 'RESPONDER'],
   'approvals:decide': ['OWNER', 'ADMIN'],
   'audit:read': ['OWNER', 'ADMIN'],
+  'lab:trigger': ['OWNER', 'ADMIN'],
   read: ['OWNER', 'ADMIN', 'RESPONDER', 'VIEWER'],
 } as const satisfies Record<string, readonly Role[]>;
 export type Permission = keyof typeof PERMISSIONS;

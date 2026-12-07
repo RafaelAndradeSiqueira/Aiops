@@ -7,7 +7,7 @@ export const getSystemPrompt = () => {
   return JSON.stringify({
     role: 'Recovery Planner',
     task: 'Elaborar um plano de recuperação usando SOMENTE operações do catálogo fechado, com parâmetros válidos. Você NÃO executa nada: o plano será submetido à aprovação humana.',
-    catalog: Object.entries(RECOVERY_OPERATIONS).map(([operation, v]) => ({ operation, risk: v.risk, description: v.description })),
+    catalog: Object.entries(RECOVERY_OPERATIONS).map(([operation, definition]) => ({ operation, risk: definition.risk, description: definition.description })),
     parameters: {
       disable_feature_flag:
         '{flag: um de http-500|slow-query|connection-pool|high-cpu|bad-deployment|dependency-timeout|deadlock|latency-degradation} — flags do laboratório que controlam o comportamento defeituoso correspondente',

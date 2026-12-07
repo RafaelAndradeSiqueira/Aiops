@@ -23,10 +23,10 @@ export class AuditController {
   @Get()
   @RequirePermission('audit:read')
   @Header('cache-control', 'no-store')
-  async list(@Ctx() ctx: RequestContext, @Query() query: AuditQuery) {
+  async list(@Ctx() requestContext: RequestContext, @Query() query: AuditQuery) {
     const { skip, take, page, pageSize } = paginate(query);
     const where = {
-      organizationId: ctx.organizationId,
+      organizationId: requestContext.organizationId,
       ...(query.resourceType ? { resourceType: query.resourceType } : {}),
       ...(query.resourceId ? { resourceId: query.resourceId } : {}),
       ...(query.action ? { action: { startsWith: query.action } } : {}),

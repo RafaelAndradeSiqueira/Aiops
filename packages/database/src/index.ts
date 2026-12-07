@@ -10,11 +10,11 @@ export interface CreatePrismaOptions {
   max?: number;
 }
 
-export function createPrismaClient(opts: CreatePrismaOptions = {}): PrismaClient {
-  const connectionString = opts.connectionString ?? process.env.DATABASE_URL;
+export function createPrismaClient(options: CreatePrismaOptions = {}): PrismaClient {
+  const connectionString = options.connectionString ?? process.env.DATABASE_URL;
 
   if (!connectionString) throw new Error('DATABASE_URL não configurado');
-  const adapter = new PrismaPg({ connectionString, max: opts.max ?? 10 });
+  const adapter = new PrismaPg({ connectionString, max: options.max ?? 10 });
 
   return new PrismaClient({ adapter });
 }

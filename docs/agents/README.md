@@ -1,6 +1,6 @@
 # Agentes e grafos
 
-Código: `apps/ai-engine/src/agents/` (agentes), `apps/ai-engine/src/prompts/v1/` (prompts versionados), `apps/ai-engine/src/graph/` (grafos: `state.ts`, `graph.ts` e `nodes/*Node.ts`) e `packages/shared-schemas/src/agents.ts` (contratos Zod).
+Código: `apps/ai-engine/src/agents/` (agentes), `apps/ai-engine/src/prompts/` (prompts versionados), `apps/ai-engine/src/graph/` (grafos: `state.ts`, `graph.ts` e nós definidos no próprio `graph.ts`) e `packages/shared-schemas/src/agents.ts` (contratos Zod).
 
 Como o motor consome LangChain, LangGraph e OpenRouter: [LLM_E_LANGGRAPH.md](LLM_E_LANGGRAPH.md).
 

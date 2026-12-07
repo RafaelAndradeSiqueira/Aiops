@@ -61,24 +61,24 @@ const INCIDENT = {
   description: 'Alerta de degradação no demo-api: usuários relatam erros e lentidão em algumas operações. Causa desconhecida.',
 };
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
+const sleep = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
+const log = (...parts: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...parts);
 
 async function labAdmin(path: string, body?: unknown) {
   if (!lab.LAB_ADMIN_TOKEN) throw new Error('LAB_ADMIN_TOKEN não configurado');
-  const res = await fetch(`${lab.DEMO_API_URL}${path}`, {
+  const response = await fetch(`${lab.DEMO_API_URL}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-lab-admin-token': lab.LAB_ADMIN_TOKEN },
     body: JSON.stringify(body ?? {}),
   });
 
-  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
 }
 
 async function main() {
   const prisma = createPrismaClient({ max: 5 });
-  const org = await prisma.organization.findUniqueOrThrow({ where: { slug: 'aiops-lab' } });
-  const service = await prisma.service.findFirstOrThrow({ where: { organizationId: org.id, name: 'demo-api' } });
+  const organization = await prisma.organization.findUniqueOrThrow({ where: { slug: 'aiops-lab' } });
+  const service = await prisma.service.findFirstOrThrow({ where: { organizationId: organization.id, name: 'demo-api' } });
   const engine = new InvestigationEngine({
     prisma,
     llmEnv,
@@ -88,18 +88,18 @@ async function main() {
     embeddings: new LocalHashEmbedding(),
   });
   const results: Array<Record<string, unknown>> = [];
-  const cases = CASES.filter((c) => !ONLY || ONLY.includes(c.id));
+  const cases = CASES.filter((evalCase) => !ONLY || ONLY.includes(evalCase.id));
 
-  for (const [i, c] of cases.entries()) {
-    log(`[${i + 1}/${cases.length}] ${c.id}`);
-    const scenario = c.expectedCategory ? c.id : null;
+  for (const [index, evalCase] of cases.entries()) {
+    log(`[${index + 1}/${cases.length}] ${evalCase.id}`);
+    const scenario = evalCase.expectedCategory ? evalCase.id : null;
 
     try {
       if (scenario) await labAdmin(`/lab/scenarios/${scenario}/enable`);
       await sleep(WARMUP_MS);
       const incident = await prisma.incident.create({
         data: {
-          organizationId: org.id,
+          organizationId: organization.id,
           serviceId: service.id,
           title: INCIDENT.title,
           description: INCIDENT.description,
@@ -110,24 +110,24 @@ async function main() {
       });
       const investigation = await prisma.investigation.create({
         data: {
-          organizationId: org.id,
+          organizationId: organization.id,
           incidentId: incident.id,
           threadId: `eval:${incident.id}`,
           idempotencyKey: `eval:${incident.id}`,
           llmMode: llmEnv.LLM_MODE,
         },
       });
-      const t0 = Date.now();
+      const startedAt = Date.now();
       let error: string | null = null;
 
       try {
         await engine.runInvestigation(investigation.id);
-      } catch (err) {
-        error = (err as Error).message.slice(0, 300);
+      } catch (runError) {
+        error = (runError as Error).message.slice(0, 300);
       }
 
-      const durationSec = (Date.now() - t0) / 1000;
-      const inv = await prisma.investigation.findUniqueOrThrow({
+      const durationSec = (Date.now() - startedAt) / 1000;
+      const completed = await prisma.investigation.findUniqueOrThrow({
         where: { id: investigation.id },
         include: {
           hypotheses: true,
@@ -136,81 +136,85 @@ async function main() {
           agentExecutions: { select: { toolCallCount: true } },
         },
       });
-      const diagnosis = inv.diagnosis as { category?: string; conclusive?: boolean; evidenceIds?: string[] } | null;
+      const diagnosis = completed.diagnosis as { category?: string; conclusive?: boolean; evidenceIds?: string[] } | null;
       const conclusive = Boolean(diagnosis?.conclusive);
       const category = diagnosis?.category ?? null;
-      const plan = inv.recoveryPlans[0];
-      const planOps = ((plan?.steps ?? []) as Array<{ operation: string; params: Record<string, unknown> }>).map((s) => ({
-        operation: s.operation,
-        params: s.params,
+      const plan = completed.recoveryPlans[0];
+      const planOperations = ((plan?.steps ?? []) as Array<{ operation: string; params: Record<string, unknown> }>).map((step) => ({
+        operation: step.operation,
+        params: step.params,
       }));
-      const top = inv.hypotheses.filter((h) => h.status === 'MOST_LIKELY').sort((a, b) => b.iteration - a.iteration)[0];
-      const correct = c.expectedCategory === null ? !conclusive : conclusive && category === c.expectedCategory;
+      const topHypothesis = completed.hypotheses
+        .filter((hypothesis) => hypothesis.status === 'MOST_LIKELY')
+        .sort((left, right) => right.iteration - left.iteration)[0];
+      const correct = evalCase.expectedCategory === null ? !conclusive : conclusive && category === evalCase.expectedCategory;
 
       results.push({
-        case: c.id,
-        expectedCategory: c.expectedCategory,
+        case: evalCase.id,
+        expectedCategory: evalCase.expectedCategory,
         diagnosedCategory: category,
         conclusive,
         correct,
-        falsePositive: conclusive && category !== c.expectedCategory,
-        planMatchesExpected: c.expectedCategory === null ? !plan : canonicalJson(planOps) === canonicalJson(c.expectedRecovery),
-        planOperations: planOps,
-        iterations: inv.iterations,
-        evidenceCount: inv.evidences.length,
-        unusableEvidence: inv.evidences.filter((e) => e.type.startsWith('integration_')).length,
+        falsePositive: conclusive && category !== evalCase.expectedCategory,
+        planMatchesExpected: evalCase.expectedCategory === null ? !plan : canonicalJson(planOperations) === canonicalJson(evalCase.expectedRecovery),
+        planOperations,
+        iterations: completed.iterations,
+        evidenceCount: completed.evidences.length,
+        unusableEvidence: completed.evidences.filter((evidence) => evidence.type.startsWith('integration_')).length,
         citedEvidence: diagnosis?.evidenceIds?.length ?? 0,
-        topHypothesisCoverage: top?.coverage ?? null,
-        toolCalls: inv.toolCalls || inv.agentExecutions.reduce((a, x) => a + x.toolCallCount, 0),
-        llmCalls: inv.llmCalls,
-        totalTokens: inv.totalTokens,
-        costUsd: Number(inv.costUsd),
+        topHypothesisCoverage: topHypothesis?.coverage ?? null,
+        toolCalls: completed.toolCalls || completed.agentExecutions.reduce((total, execution) => total + execution.toolCallCount, 0),
+        llmCalls: completed.llmCalls,
+        totalTokens: completed.totalTokens,
+        costUsd: Number(completed.costUsd),
         durationSec,
-        error: error ?? inv.error,
-        investigationId: inv.id,
+        error: error ?? completed.error,
+        investigationId: completed.id,
       });
       log(
-        `  → ${conclusive ? 'conclusivo' : 'inconclusivo'} ${category ?? '-'} | correto=${correct} | plano=${JSON.stringify(planOps)} | ${durationSec.toFixed(1)}s`,
+        `  → ${conclusive ? 'conclusivo' : 'inconclusivo'} ${category ?? '-'} | correto=${correct} | plano=${JSON.stringify(planOperations)} | ${durationSec.toFixed(1)}s`,
       );
       await prisma.approval.updateMany({
-        where: { recoveryPlan: { investigationId: inv.id }, status: 'PENDING' },
+        where: { recoveryPlan: { investigationId: completed.id }, status: 'PENDING' },
         data: { status: 'INVALIDATED', invalidReason: 'Avaliação automática: plano não executado' },
       });
-      await prisma.recoveryPlan.updateMany({ where: { investigationId: inv.id }, data: { status: 'SUPERSEDED' } });
+      await prisma.recoveryPlan.updateMany({ where: { investigationId: completed.id }, data: { status: 'SUPERSEDED' } });
       await prisma.investigation.update({
-        where: { id: inv.id },
-        data: { status: inv.status === 'FAILED' ? 'FAILED' : 'COMPLETED', completedAt: inv.completedAt ?? new Date() },
+        where: { id: completed.id },
+        data: { status: completed.status === 'FAILED' ? 'FAILED' : 'COMPLETED', completedAt: completed.completedAt ?? new Date() },
       });
       await prisma.incident.update({ where: { id: incident.id }, data: { status: 'CLOSED' } });
     } finally {
       if (scenario) {
-        await labAdmin(`/lab/scenarios/${scenario}/disable`).catch((e: Error) => log('falha ao desativar', e.message));
+        await labAdmin(`/lab/scenarios/${scenario}/disable`).catch((disableError: Error) => log('falha ao desativar', disableError.message));
         if (scenario === 'connection-pool') await labAdmin('/lab/recovery/reset-connection-pool').catch(() => undefined);
       }
 
-      if (i < cases.length - 1) await sleep(COOLDOWN_MS);
+      if (index < cases.length - 1) await sleep(COOLDOWN_MS);
     }
   }
 
-  const scen = results.filter((r) => r.expectedCategory !== null);
-  const control = results.filter((r) => r.expectedCategory === null);
-  const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+  const scenarioResults = results.filter((result) => result.expectedCategory !== null);
+  const control = results.filter((result) => result.expectedCategory === null);
+  const avg = (values: number[]) => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null);
   const summary = {
     mode: llmEnv.LLM_MODE,
     model: llmEnv.LLM_MODE === 'openrouter' ? llmEnv.OPENROUTER_MODEL : null,
     executedAt: new Date().toISOString(),
-    scenarios: scen.length,
-    rootCauseAccuracy: scen.length ? scen.filter((r) => r.correct).length / scen.length : null,
-    conclusiveRate: scen.length ? scen.filter((r) => r.conclusive).length / scen.length : null,
-    falsePositives: results.filter((r) => r.falsePositive).length,
-    recoveryPlanAccuracy: scen.length ? scen.filter((r) => r.planMatchesExpected).length / scen.length : null,
-    insufficiencyRecognizedInControl: control.length ? control.every((r) => r.correct) : null,
-    avgToolCalls: avg(results.map((r) => r.toolCalls as number)),
-    avgDurationSec: avg(results.map((r) => r.durationSec as number)),
-    avgTopHypothesisCoverage: avg(scen.map((r) => r.topHypothesisCoverage as number | null).filter((v): v is number => v !== null)),
-    totalTokens: results.reduce((a, r) => a + (r.totalTokens as number), 0),
-    totalCostUsd: results.reduce((a, r) => a + (r.costUsd as number), 0),
-    errors: results.filter((r) => r.error).length,
+    scenarios: scenarioResults.length,
+    rootCauseAccuracy: scenarioResults.length ? scenarioResults.filter((result) => result.correct).length / scenarioResults.length : null,
+    conclusiveRate: scenarioResults.length ? scenarioResults.filter((result) => result.conclusive).length / scenarioResults.length : null,
+    falsePositives: results.filter((result) => result.falsePositive).length,
+    recoveryPlanAccuracy: scenarioResults.length ? scenarioResults.filter((result) => result.planMatchesExpected).length / scenarioResults.length : null,
+    insufficiencyRecognizedInControl: control.length ? control.every((result) => result.correct) : null,
+    avgToolCalls: avg(results.map((result) => result.toolCalls as number)),
+    avgDurationSec: avg(results.map((result) => result.durationSec as number)),
+    avgTopHypothesisCoverage: avg(
+      scenarioResults.map((result) => result.topHypothesisCoverage as number | null).filter((coverage): coverage is number => coverage !== null),
+    ),
+    totalTokens: results.reduce((total, result) => total + (result.totalTokens as number), 0),
+    totalCostUsd: results.reduce((total, result) => total + (result.costUsd as number), 0),
+    errors: results.filter((result) => result.error).length,
   };
 
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../docs/evaluation');
@@ -219,8 +223,8 @@ async function main() {
   const stamp = summary.executedAt.replace(/[:.]/g, '-');
 
   writeFileSync(resolve(root, `results-${summary.mode}-${stamp}.json`), JSON.stringify({ summary, results }, null, 2));
-  const pct = (v: number | null) => (v === null ? '—' : `${(v * 100).toFixed(0)}%`);
-  const md = [
+  const percent = (ratio: number | null) => (ratio === null ? '—' : `${(ratio * 100).toFixed(0)}%`);
+  const markdown = [
     `# Avaliação — modo ${summary.mode}${summary.model ? ` (${summary.model})` : ''}`,
     '',
     `Executada em ${summary.executedAt} contra o laboratório real (aquecimento ${WARMUP_MS / 1000}s, resfriamento ${COOLDOWN_MS / 1000}s). Descrição do incidente genérica e idêntica em todos os casos.`,
@@ -229,14 +233,14 @@ async function main() {
       : '',
     '| Métrica | Valor |',
     '|---|---|',
-    `| Acurácia da causa raiz (${summary.scenarios} cenários) | ${pct(summary.rootCauseAccuracy)} |`,
-    `| Diagnósticos conclusivos | ${pct(summary.conclusiveRate)} |`,
+    `| Acurácia da causa raiz (${summary.scenarios} cenários) | ${percent(summary.rootCauseAccuracy)} |`,
+    `| Diagnósticos conclusivos | ${percent(summary.conclusiveRate)} |`,
     `| Falsos positivos (conclusivo e errado, incl. controle) | ${summary.falsePositives} |`,
-    `| Plano de recuperação igual ao esperado | ${pct(summary.recoveryPlanAccuracy)} |`,
+    `| Plano de recuperação igual ao esperado | ${percent(summary.recoveryPlanAccuracy)} |`,
     `| Controle negativo reconhecido como insuficiente | ${summary.insufficiencyRecognizedInControl === null ? '—' : summary.insufficiencyRecognizedInControl ? 'sim' : 'não'} |`,
     `| Média de chamadas de ferramentas | ${summary.avgToolCalls?.toFixed(1) ?? '—'} |`,
     `| Tempo médio de investigação (s) | ${summary.avgDurationSec?.toFixed(1) ?? '—'} |`,
-    `| Cobertura média da hipótese principal | ${pct(summary.avgTopHypothesisCoverage)} |`,
+    `| Cobertura média da hipótese principal | ${percent(summary.avgTopHypothesisCoverage)} |`,
     `| Tokens totais / custo estimado | ${summary.totalTokens} / ${summary.totalCostUsd ? `US$ ${summary.totalCostUsd.toFixed(4)}` : '—'} |`,
     `| Execuções com erro | ${summary.errors} |`,
     '',
@@ -245,19 +249,19 @@ async function main() {
     '| Caso | Esperado | Diagnóstico | Conclusivo | Correto | Plano esperado | Iter. | Ferramentas | Evidências | Tempo (s) |',
     '|---|---|---|---|---|---|---|---|---|---|',
     ...results.map(
-      (r) =>
-        `| ${r.case} | ${r.expectedCategory ?? '(nenhum)'} | ${r.diagnosedCategory ?? '—'} | ${r.conclusive ? 'sim' : 'não'} | ${r.correct ? '✅' : '❌'} | ${r.planMatchesExpected ? '✅' : '❌'} | ${r.iterations} | ${r.toolCalls} | ${r.evidenceCount} | ${(r.durationSec as number).toFixed(1)} |`,
+      (result) =>
+        `| ${result.case} | ${result.expectedCategory ?? '(nenhum)'} | ${result.diagnosedCategory ?? '—'} | ${result.conclusive ? 'sim' : 'não'} | ${result.correct ? '✅' : '❌'} | ${result.planMatchesExpected ? '✅' : '❌'} | ${result.iterations} | ${result.toolCalls} | ${result.evidenceCount} | ${(result.durationSec as number).toFixed(1)} |`,
     ),
     '',
   ].join('\n');
 
-  writeFileSync(resolve(root, `results-${summary.mode}-${stamp}.md`), md);
+  writeFileSync(resolve(root, `results-${summary.mode}-${stamp}.md`), markdown);
   log('Resumo:', JSON.stringify(summary));
   await prisma.$disconnect();
   process.exit(0);
 }
 
-main().catch((err) => {
-  console.error(err);
+main().catch((fatalError) => {
+  console.error(fatalError);
   process.exit(1);
 });

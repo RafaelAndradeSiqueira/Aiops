@@ -11,32 +11,32 @@ import type { McpHub } from '../mcp/hub.js';
 import { BudgetExceededError, type Budget, type CallContext, type ChatMessage, type LlmClient } from '../llm/types.js';
 import type { EvidenceRecord, ToolCallLog } from '../persistence/ports.js';
 import { EvidenceRegistry, formatEvidenceForLlm } from './evidence.js';
-import * as investigatorPrompt from '../prompts/v1/investigator.js';
-import * as recoveryPlannerPrompt from '../prompts/v1/recoveryPlanner.js';
-import * as rootCausePrompt from '../prompts/v1/rootCause.js';
-import type { IncidentContext } from '../prompts/v1/shared.js';
-import * as supervisorPrompt from '../prompts/v1/supervisor.js';
+import * as investigatorPrompt from '../prompts/investigator.js';
+import * as recoveryPlannerPrompt from '../prompts/recoveryPlanner.js';
+import * as rootCausePrompt from '../prompts/rootCause.js';
+import type { IncidentContext } from '../prompts/shared.js';
+import * as supervisorPrompt from '../prompts/supervisor.js';
 
 export async function structuredWithRetry<S extends z.ZodType>(
   llm: LlmClient,
   messages: ChatMessage[],
   schema: S,
   name: string,
-  ctx: CallContext,
+  callContext: CallContext,
 ): Promise<z.infer<S>> {
   try {
-    return (await llm.structured(messages, schema, name, ctx)).value;
-  } catch (err) {
-    if (err instanceof BudgetExceededError) throw err;
+    return (await llm.structured(messages, schema, name, callContext)).value;
+  } catch (llmError) {
+    if (llmError instanceof BudgetExceededError) throw llmError;
     const retry: ChatMessage[] = [
       ...messages,
       {
         role: 'user',
-        content: `Sua resposta anterior foi rejeitada pela validação: ${(err as Error).message.slice(0, 600)}. Responda novamente respeitando estritamente o schema.`,
+        content: `Sua resposta anterior foi rejeitada pela validação: ${(llmError as Error).message.slice(0, 600)}. Responda novamente respeitando estritamente o schema.`,
       },
     ];
 
-    return (await llm.structured(retry, schema, name, ctx)).value;
+    return (await llm.structured(retry, schema, name, callContext)).value;
   }
 }
 
@@ -55,7 +55,7 @@ export interface InvestigatorDeps {
   integrationIds: Record<string, string | undefined>;
   maxToolCalls: number;
   onToolCall?: (log: ToolCallLog) => Promise<void> | void;
-  onEvidence?: (e: EvidenceRecord) => Promise<void> | void;
+  onEvidence?: (evidence: EvidenceRecord) => Promise<void> | void;
 }
 
 export async function runInvestigator(
@@ -72,15 +72,15 @@ export async function runInvestigator(
     { role: 'system', content: investigatorPrompt.getSystemPrompt(agent, deps.maxToolCalls) },
     { role: 'user', content: investigatorPrompt.getUserPromptTemplate(incident, objective) },
   ];
-  const ctx = (purpose: CallContext['purpose']): CallContext => ({
+  const callContextFor = (purpose: CallContext['purpose']): CallContext => ({
     agent,
     purpose,
-    evidence: collected.map((e) => ({ id: e.id, resource: e.resource, provider: e.provider, data: e.content, agent })),
+    evidence: collected.map((evidence) => ({ id: evidence.id, resource: evidence.resource, provider: evidence.provider, data: evidence.content, agent })),
     meta: { objective, incidentId: incident.incidentId, service: incident.service.name },
   });
 
   for (let round = 0; round < deps.maxToolCalls + 1; round++) {
-    const { message } = await deps.llm.chat(messages, tools, ctx('tools'));
+    const { message } = await deps.llm.chat(messages, tools, callContextFor('tools'));
 
     messages.push(message);
     const calls = message.toolCalls ?? [];
@@ -99,31 +99,31 @@ export async function runInvestigator(
         deps.budget.toolCalls += 1;
 
         try {
-          const { envelope, durationMs } = await deps.hub.call(call.name, call.args);
-          const ev = deps.registry.register(agent, call.name, envelope, deps.integrationIds);
+          const { envelope: toolEnvelope, durationMs } = await deps.hub.call(call.name, call.args);
+          const evidence = deps.registry.register(agent, call.name, toolEnvelope, deps.integrationIds);
 
-          collected.push(ev);
+          collected.push(evidence);
           const log: ToolCallLog = {
             tool: call.name,
             args: call.args,
-            status: envelope.status,
-            evidenceId: ev.id,
+            status: toolEnvelope.status,
+            evidenceId: evidence.id,
             durationMs,
-            ...(envelope.message ? { error: envelope.message } : {}),
+            ...(toolEnvelope.message ? { error: toolEnvelope.message } : {}),
           };
 
           toolCalls.push(log);
-          await deps.onEvidence?.(ev);
+          await deps.onEvidence?.(evidence);
           await deps.onToolCall?.(log);
-          content = formatEvidenceForLlm(ev);
-        } catch (err) {
+          content = formatEvidenceForLlm(evidence);
+        } catch (toolError) {
           const log: ToolCallLog = {
             tool: call.name,
             args: call.args,
             status: 'error',
             evidenceId: null,
             durationMs: 0,
-            error: (err as Error).message.slice(0, 300),
+            error: (toolError as Error).message.slice(0, 300),
           };
 
           toolCalls.push(log);
@@ -136,20 +136,25 @@ export async function runInvestigator(
     }
   }
 
-  const usableIds = collected.filter((e) => e.status === 'ok').map((e) => e.id);
+  const usableIds = collected.filter((evidence) => evidence.status === 'ok').map((evidence) => evidence.id);
 
   messages.push({ role: 'user', content: investigatorPrompt.getFinalReportPrompt(agent, usableIds) });
-  const raw = await structuredWithRetry(deps.llm, messages, investigatorPrompt.AgentResultSchema, 'agent_result', ctx('structured'));
+  const rawResult = await structuredWithRetry(deps.llm, messages, investigatorPrompt.AgentResultSchema, 'agent_result', callContextFor('structured'));
   const dropped: string[] = [];
-  const findings = raw.findings.filter((f) => {
-    const valid = f.evidenceIds.filter((id) => deps.registry.isUsable(id));
+  const findings = rawResult.findings.filter((finding) => {
+    const valid = finding.evidenceIds.filter((id) => deps.registry.isUsable(id));
 
-    dropped.push(...f.evidenceIds.filter((id) => !deps.registry.isUsable(id)));
-    f.evidenceIds = valid;
+    dropped.push(...finding.evidenceIds.filter((id) => !deps.registry.isUsable(id)));
+    finding.evidenceIds = valid;
 
     return valid.length > 0;
   });
-  const result: AgentResult = { ...raw, agentName: agent, findings, status: findings.length === 0 && raw.status === 'completed' ? 'partial' : raw.status };
+  const result: AgentResult = {
+    ...rawResult,
+    agentName: agent,
+    findings,
+    status: findings.length === 0 && rawResult.status === 'completed' ? 'partial' : rawResult.status,
+  };
 
   return { result, toolCalls, evidence: collected, droppedEvidenceRefs: dropped };
 }
@@ -170,15 +175,18 @@ export async function planInvestigation(llm: LlmClient, incident: IncidentContex
 export function digestReports(reports: AgentResult[], registry: EvidenceRegistry): string {
   const lines: string[] = [];
 
-  for (const r of reports) {
-    lines.push(`## ${r.agentName} (${r.status})\nResumo: ${r.summary}`);
-    for (const f of r.findings) lines.push(`- [${f.severity}, conf ${f.confidence}] ${f.title}: ${f.description} (evidências: ${f.evidenceIds.join(', ')})`);
-    if (r.suggestedNextSteps.length) lines.push(`Próximos passos sugeridos: ${r.suggestedNextSteps.join('; ')}`);
+  for (const report of reports) {
+    lines.push(`## ${report.agentName} (${report.status})\nResumo: ${report.summary}`);
+    for (const finding of report.findings)
+      lines.push(
+        `- [${finding.severity}, conf ${finding.confidence}] ${finding.title}: ${finding.description} (evidências: ${finding.evidenceIds.join(', ')})`,
+      );
+    if (report.suggestedNextSteps.length) lines.push(`Próximos passos sugeridos: ${report.suggestedNextSteps.join('; ')}`);
   }
 
   const evidenceIndex = registry
     .all()
-    .map((e) => `${e.id} | ${e.agent} | ${e.tool} | ${e.status} | ${e.resource}`)
+    .map((evidence) => `${evidence.id} | ${evidence.agent} | ${evidence.tool} | ${evidence.status} | ${evidence.resource}`)
     .join('\n');
 
   return `${lines.join('\n')}\n\nÍndice de evidências (id | agente | ferramenta | status | recurso):\n${evidenceIndex}`;
@@ -193,8 +201,8 @@ export async function analyzeRootCause(
 ): Promise<RootCauseAnalysis> {
   const keyEvidence = registry
     .all()
-    .filter((e) => e.status === 'ok')
-    .map((e) => formatEvidenceForLlm(e, 2500))
+    .filter((evidence) => evidence.status === 'ok')
+    .map((evidence) => formatEvidenceForLlm(evidence, 2500))
     .join('\n\n');
 
   return structuredWithRetry(
@@ -211,7 +219,9 @@ export async function analyzeRootCause(
     {
       agent: 'root_cause_analyst',
       purpose: 'structured',
-      evidence: registry.all().map((e) => ({ id: e.id, resource: e.resource, provider: e.provider, data: e.content, agent: e.agent })),
+      evidence: registry
+        .all()
+        .map((evidence) => ({ id: evidence.id, resource: evidence.resource, provider: evidence.provider, data: evidence.content, agent: evidence.agent })),
       meta: { reports },
     },
   );
@@ -225,8 +235,8 @@ export async function planRecovery(
 ): Promise<RecoveryPlanDraft> {
   const deployEvidence = registry
     .all()
-    .filter((e) => e.status === 'ok' && e.tool.startsWith('deployment__'))
-    .map((e) => formatEvidenceForLlm(e, 3000))
+    .filter((evidence) => evidence.status === 'ok' && evidence.tool.startsWith('deployment__'))
+    .map((evidence) => formatEvidenceForLlm(evidence, 3000))
     .join('\n\n');
 
   return structuredWithRetry(
@@ -240,7 +250,9 @@ export async function planRecovery(
     {
       agent: 'recovery_planner',
       purpose: 'structured',
-      evidence: registry.all().map((e) => ({ id: e.id, resource: e.resource, provider: e.provider, data: e.content, agent: e.agent })),
+      evidence: registry
+        .all()
+        .map((evidence) => ({ id: evidence.id, resource: evidence.resource, provider: evidence.provider, data: evidence.content, agent: evidence.agent })),
       meta: { diagnosis },
     },
   );

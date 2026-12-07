@@ -22,7 +22,9 @@ export function resolveServerEntry(name: McpServerName): string {
 function baseEnv(): Record<string, string> {
   const keep = ['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'NODE_OPTIONS'];
 
-  return Object.fromEntries(keep.filter((k) => process.env[k]).map((k) => [k, process.env[k] as string]));
+  return Object.fromEntries(
+    keep.filter((variableName) => process.env[variableName]).map((variableName) => [variableName, process.env[variableName] as string]),
+  );
 }
 
 export interface HubToolResult {
@@ -34,21 +36,26 @@ export class McpHub {
   private clients = new Map<string, Client>();
   private tools = new Map<string, ToolSpec & { server: string; tool: string }>();
 
-  static async launch(servers: McpServerLaunch[], opts: { timeoutMs?: number } = {}): Promise<McpHub> {
-    const hub = new McpHub(opts.timeoutMs);
+  static async launch(servers: McpServerLaunch[], options: { timeoutMs?: number } = {}): Promise<McpHub> {
+    const hub = new McpHub(options.timeoutMs);
 
     try {
       await Promise.all(
-        servers.map((s) =>
+        servers.map((server) =>
           hub.connect(
-            s.name,
-            new StdioClientTransport({ command: process.execPath, args: [resolveServerEntry(s.name)], env: { ...baseEnv(), ...s.env }, stderr: 'pipe' }),
+            server.name,
+            new StdioClientTransport({
+              command: process.execPath,
+              args: [resolveServerEntry(server.name)],
+              env: { ...baseEnv(), ...server.env },
+              stderr: 'pipe',
+            }),
           ),
         ),
       );
-    } catch (err) {
+    } catch (launchError) {
       await hub.close();
-      throw err;
+      throw launchError;
     }
 
     return hub;
@@ -57,24 +64,30 @@ export class McpHub {
   constructor(private readonly timeoutMs = 25_000) {}
 
   async connect(name: string, transport: Transport): Promise<void> {
-    const client = new Client({ name: `aiops-engine:${name}`, version: '0.1.0' });
+    const serverClient = new Client({ name: `aiops-engine:${name}`, version: '0.1.0' });
 
-    await client.connect(transport);
-    this.clients.set(name, client);
-    const { tools } = await client.listTools();
+    await serverClient.connect(transport);
+    this.clients.set(name, serverClient);
+    const { tools } = await serverClient.listTools();
 
-    for (const t of tools) {
-      const q = qualifiedToolName(name, t.name);
+    for (const listedTool of tools) {
+      const qualifiedName = qualifiedToolName(name, listedTool.name);
 
-      this.tools.set(q, { name: q, server: name, tool: t.name, description: t.description ?? t.name, parameters: t.inputSchema as Record<string, unknown> });
+      this.tools.set(qualifiedName, {
+        name: qualifiedName,
+        server: name,
+        tool: listedTool.name,
+        description: listedTool.description ?? listedTool.name,
+        parameters: listedTool.inputSchema as Record<string, unknown>,
+      });
     }
   }
 
   specs(allowlist: readonly string[]): ToolSpec[] {
-    return allowlist.flatMap((n) => {
-      const t = this.tools.get(n);
+    return allowlist.flatMap((qualifiedName) => {
+      const registeredTool = this.tools.get(qualifiedName);
 
-      return t ? [{ name: t.name, description: t.description, parameters: t.parameters }] : [];
+      return registeredTool ? [{ name: registeredTool.name, description: registeredTool.description, parameters: registeredTool.parameters }] : [];
     });
   }
 
@@ -82,20 +95,20 @@ export class McpHub {
     return this.tools.has(qualified);
   }
 
-  async call(qualified: string, args: Record<string, unknown>): Promise<HubToolResult> {
-    const t = this.tools.get(qualified);
+  async call(toolName: string, toolArguments: Record<string, unknown>): Promise<HubToolResult> {
+    const registeredTool = this.tools.get(toolName);
 
-    if (!t) throw new Error(`Ferramenta desconhecida: ${qualified}`);
-    const client = this.clients.get(t.server)!;
-    const started = Date.now();
-    const res = await client.callTool({ name: t.tool, arguments: args }, undefined, { timeout: this.timeoutMs });
-    const envelope = (res.structuredContent as ToolEnvelope | undefined) ?? parseText(res.content);
+    if (!registeredTool) throw new Error(`Ferramenta desconhecida: ${toolName}`);
+    const serverClient = this.clients.get(registeredTool.server)!;
+    const startedAt = Date.now();
+    const toolResponse = await serverClient.callTool({ name: registeredTool.tool, arguments: toolArguments }, undefined, { timeout: this.timeoutMs });
+    const toolEnvelope = (toolResponse.structuredContent as ToolEnvelope | undefined) ?? parseText(toolResponse.content);
 
-    return { envelope, durationMs: Date.now() - started };
+    return { envelope: toolEnvelope, durationMs: Date.now() - startedAt };
   }
 
   async close(): Promise<void> {
-    await Promise.allSettled([...this.clients.values()].map((c) => c.close()));
+    await Promise.allSettled([...this.clients.values()].map((serverClient) => serverClient.close()));
     this.clients.clear();
   }
 }

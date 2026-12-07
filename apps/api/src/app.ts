@@ -12,20 +12,20 @@ export async function createApp() {
   const app = await NestFactory.create(AppModule, { logger: ['error', 'warn'] });
 
   app.enableCors({
-    origin: env.WEB_ORIGIN.split(',').map((s) => s.trim()),
+    origin: env.WEB_ORIGIN.split(',').map((origin) => origin.trim()),
     credentials: false,
     allowedHeaders: ['authorization', 'content-type', 'x-organization-id'],
   });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-  app.use((req: Request, res: Response, next: NextFunction) => {
+  app.use((request: Request, response: Response, next: NextFunction) => {
     const end = httpDuration.startTimer();
 
-    res.on('finish', () => {
-      const route = (req.route?.path as string | undefined) ?? 'unmatched';
+    response.on('finish', () => {
+      const route = (request.route?.path as string | undefined) ?? 'unmatched';
 
-      httpRequests.inc({ method: req.method, route, status: String(res.statusCode) });
-      end({ method: req.method, route });
-      if (route !== '/health' && route !== '/metrics') logger.info({ method: req.method, route, status: res.statusCode }, 'http');
+      httpRequests.inc({ method: request.method, route, status: String(response.statusCode) });
+      end({ method: request.method, route });
+      if (route !== '/health' && route !== '/metrics') logger.info({ method: request.method, route, status: response.statusCode }, 'http');
     });
     next();
   });

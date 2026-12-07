@@ -26,7 +26,7 @@ async function bootstrap() {
   const connectionString = process.env.LAB_DATABASE_URL;
 
   if (!connectionString) throw new Error('LAB_DATABASE_URL não configurado');
-  const db = new Database(connectionString);
+  const database = new Database(connectionString);
   const adminDb = new Database(connectionString, { admin: true });
 
   await migrateLab(adminDb);
@@ -36,14 +36,14 @@ async function bootstrap() {
   const deployments = new Deployments(adminDb);
 
   await deployments.load();
-  const shop = new ShopService(db, flags, deployments);
+  const shop = new ShopService(database, flags, deployments);
 
   shop.syncCpuWorker();
 
   @Module({
     controllers: [ShopController, LabController, MetricsController],
     providers: [
-      { provide: Database, useValue: db },
+      { provide: Database, useValue: database },
       { provide: 'ADMIN_DB', useValue: adminDb },
       { provide: ScenarioState, useValue: flags },
       { provide: Deployments, useValue: deployments },
@@ -64,7 +64,7 @@ async function bootstrap() {
   startTraffic(`http://127.0.0.1:${port}`);
 }
 
-bootstrap().catch((err) => {
-  logger.fatal({ err }, 'Falha ao iniciar demo-api');
+bootstrap().catch((bootstrapError) => {
+  logger.fatal({ err: bootstrapError }, 'Falha ao iniciar demo-api');
   setTimeout(() => process.exit(1), 500);
 });

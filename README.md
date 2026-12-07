@@ -100,9 +100,11 @@ pnpm dev:workers   # filas: investigação, recuperação, verificação
 pnpm dev:web       # interface (porta 5173)
 ```
 
-Acesse <http://localhost:5173> com `owner@aiops.local` e a senha de laboratório definida em `SEED_PASSWORD` (sem ela, o seed usa `aiops-lab-2026`).
+Acesse <http://localhost:5173> com `rafael@aiops.local` / `teste123` (OWNER da organização do laboratório). Os demais usuários de exemplo (`owner@aiops.local` e outros) usam a senha definida em `SEED_PASSWORD` (sem ela, `aiops-lab-2026`).
 
 ## Vendo funcionar em 2 minutos
+
+Na tela **Laboratório**, clique em **Disparar** no cenário "Regressão após deployment" (só OWNER/ADMIN). Pelo terminal dá no mesmo:
 
 ```bash
 pnpm --filter @aiops/demo-api scenario bad-deployment on
@@ -114,7 +116,7 @@ pnpm --filter @aiops/demo-api scenario bad-deployment on
 4. Revise o diagnóstico e o plano e clique em **Aprovar**.
 5. O rollback roda, a taxa de erro cai e o incidente vira `RESOLVED`.
 
-Outros cenários: `http-500`, `connection-pool`, `deadlock`, `dependency-timeout`, `slow-query`, `high-cpu` e `latency-degradation` (`scenario <nome> off` desliga, `scenario list` mostra o estado de todos).
+Outros cenários (todos disponíveis na tela **Laboratório**): `http-500`, `connection-pool`, `deadlock`, `dependency-timeout`, `slow-query`, `high-cpu` e `latency-degradation` (`scenario <nome> off` desliga, `scenario list` mostra o estado de todos).
 
 ## Conectando seu ambiente
 

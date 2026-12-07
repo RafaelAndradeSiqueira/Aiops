@@ -4,7 +4,7 @@ import { canonicalJson, computePlanHash, operationParamsOf, type PlanStep } from
 import { APPROVAL_STATUSES, QUEUES } from '@aiops/shared-types';
 import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { Ctx, RequirePermission, type RequestContext } from '../common/context.js';
-import { AuditService } from '../common/audit.service.js';
+import { AuditService, userHistoryEntry } from '../common/audit.service.js';
 import { QueueService } from '../common/queue.service.js';
 import { PrismaService } from '../common/prisma.service.js';
 
@@ -44,11 +44,11 @@ export class ApprovalsController {
   } as const;
 
   @Get()
-  list(@Ctx() ctx: RequestContext, @Query('status') status?: string) {
+  list(@Ctx() requestContext: RequestContext, @Query('status') status?: string) {
     const statusFilter = APPROVAL_STATUSES.find((known) => known === status);
 
     return this.prisma.client.approval.findMany({
-      where: { organizationId: ctx.organizationId, ...(statusFilter ? { status: statusFilter } : {}) },
+      where: { organizationId: requestContext.organizationId, ...(statusFilter ? { status: statusFilter } : {}) },
       orderBy: { requestedAt: 'desc' },
       take: 100,
       include: this.approvalInclude,
@@ -56,8 +56,11 @@ export class ApprovalsController {
   }
 
   @Get(':id')
-  async get(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
-    const approval = await this.prisma.client.approval.findFirst({ where: { id, organizationId: ctx.organizationId }, include: this.approvalInclude });
+  async get(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string) {
+    const approval = await this.prisma.client.approval.findFirst({
+      where: { id, organizationId: requestContext.organizationId },
+      include: this.approvalInclude,
+    });
 
     if (!approval) throw new NotFoundException('Aprovação não encontrada');
 
@@ -67,26 +70,29 @@ export class ApprovalsController {
   @Post(':id/approve')
   @HttpCode(200)
   @RequirePermission('approvals:decide')
-  approve(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DecisionDto) {
-    return this.decide(ctx, id, 'APPROVED', dto.comment);
+  approve(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DecisionDto) {
+    return this.decide(requestContext, id, 'APPROVED', dto.comment);
   }
 
   @Post(':id/reject')
   @HttpCode(200)
   @RequirePermission('approvals:decide')
-  reject(@Ctx() ctx: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DecisionDto) {
-    return this.decide(ctx, id, 'REJECTED', dto.comment);
+  reject(@Ctx() requestContext: RequestContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: DecisionDto) {
+    return this.decide(requestContext, id, 'REJECTED', dto.comment);
   }
 
-  private async decide(ctx: RequestContext, id: string, decision: 'APPROVED' | 'REJECTED', comment?: string) {
-    const approval = await this.prisma.client.approval.findFirst({ where: { id, organizationId: ctx.organizationId }, include: { recoveryPlan: true } });
+  private async decide(requestContext: RequestContext, id: string, decision: 'APPROVED' | 'REJECTED', comment?: string) {
+    const approval = await this.prisma.client.approval.findFirst({
+      where: { id, organizationId: requestContext.organizationId },
+      include: { recoveryPlan: true },
+    });
 
     if (!approval) throw new NotFoundException('Aprovação não encontrada');
     if (approval.status !== 'PENDING') throw new ConflictException(`Aprovação não está pendente (status: ${approval.status})`);
 
     if (approval.expiresAt.getTime() <= Date.now()) {
       await this.prisma.client.approval.update({ where: { id }, data: { status: 'EXPIRED' } });
-      await this.audit.log(ctx, 'approval.expired', 'approval', id);
+      await this.audit.log(requestContext, 'approval.expired', 'approval', id);
       throw new ConflictException('Aprovação expirada: gere um novo plano');
     }
 
@@ -103,7 +109,7 @@ export class ApprovalsController {
         steps,
       });
       const problems = [
-        plan.organizationId !== ctx.organizationId && 'organização divergente',
+        plan.organizationId !== requestContext.organizationId && 'organização divergente',
         (latest._max.version ?? plan.version) !== plan.version && 'existe versão mais nova do plano',
         recomputed !== plan.planHash && 'hash do plano não confere com o conteúdo',
         approval.planHash !== plan.planHash && 'hash aprovado difere do hash do plano',
@@ -117,7 +123,7 @@ export class ApprovalsController {
         const reason = problems.join('; ');
 
         await this.prisma.client.approval.update({ where: { id }, data: { status: 'INVALIDATED', invalidReason: reason } });
-        await this.audit.log(ctx, 'approval.invalidated', 'approval', id, { reason });
+        await this.audit.log(requestContext, 'approval.invalidated', 'approval', id, { reason });
         throw new ConflictException(`Aprovação invalidada: ${reason}`);
       }
     }
@@ -125,7 +131,7 @@ export class ApprovalsController {
     const updated = await this.prisma.client.$transaction(async (tx) => {
       const { count } = await tx.approval.updateMany({
         where: { id, status: 'PENDING' },
-        data: { status: decision, decidedById: ctx.userId, decidedAt: new Date(), decisionComment: comment ?? null },
+        data: { status: decision, decidedById: requestContext.userId, decidedAt: new Date(), decisionComment: comment ?? null },
       });
 
       if (!count) throw new ConflictException('Aprovação já decidida');
@@ -136,20 +142,19 @@ export class ApprovalsController {
       });
 
       await tx.incidentHistory.create({
-        data: {
-          organizationId: ctx.organizationId,
-          incidentId: investigation.incidentId,
-          eventType: `approval.${decision.toLowerCase()}`,
-          message: `Plano v${approval.planVersion} ${decision === 'APPROVED' ? 'aprovado' : 'rejeitado'} por ${ctx.email}`,
-          data: { approvalId: id, planHash: approval.planHash },
-          actorUserId: ctx.userId,
-        },
+        data: userHistoryEntry(
+          requestContext,
+          investigation.incidentId,
+          `approval.${decision.toLowerCase()}`,
+          `Plano v${approval.planVersion} ${decision === 'APPROVED' ? 'aprovado' : 'rejeitado'} por ${requestContext.email}`,
+          { approvalId: id, planHash: approval.planHash },
+        ),
       });
 
       return tx.approval.findUniqueOrThrow({ where: { id } });
     });
 
-    await this.audit.log(ctx, `approval.${decision.toLowerCase()}`, 'approval', id, {
+    await this.audit.log(requestContext, `approval.${decision.toLowerCase()}`, 'approval', id, {
       planId: approval.recoveryPlanId,
       planHash: approval.planHash,
       planVersion: approval.planVersion,
@@ -158,7 +163,7 @@ export class ApprovalsController {
     await this.queues.add(
       QUEUES.recovery,
       'decision',
-      { planId: approval.recoveryPlanId, approvalId: id, decision, decidedById: ctx.userId },
+      { planId: approval.recoveryPlanId, approvalId: id, decision, decidedById: requestContext.userId },
       `decision-${id}`,
     );
 

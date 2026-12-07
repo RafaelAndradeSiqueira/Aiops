@@ -18,7 +18,7 @@ export const ValidationStateSchema = z.object({
   reasons: z
     .array(z.string())
     .default(() => [])
-    .register(registry, { reducer: { fn: (a: string[], b: string[]) => a.concat(b) } }),
+    .register(registry, { reducer: { fn: (current: string[], update: string[]) => current.concat(update) } }),
 });
 
 export type ValidationState = z.infer<typeof ValidationStateSchema>;
@@ -27,5 +27,5 @@ export type ValidationUpdate = Partial<ValidationState>;
 export const VALIDATION_THRESHOLDS = { minScore: 0.35, minMargin: 0.05 } as const;
 
 export function usableEvidence(state: ValidationState) {
-  return new Map(state.evidence.filter((e) => e.status === 'ok').map((e) => [e.id, e]));
+  return new Map(state.evidence.filter((evidence) => evidence.status === 'ok').map((evidence) => [evidence.id, evidence]));
 }

@@ -10,25 +10,25 @@ export class LocalHashEmbedding implements EmbeddingProvider {
   readonly model = `local-hash-v1-${EMBEDDING_DIMENSIONS}`;
 
   async embed(text: string): Promise<number[]> {
-    const v = new Array<number>(EMBEDDING_DIMENSIONS).fill(0);
+    const vector = new Array<number>(EMBEDDING_DIMENSIONS).fill(0);
     const tokens = text
       .toLowerCase()
       .normalize('NFD')
       .replace(/[̀-ͯ]/g, '')
       .split(/[^a-z0-9_]+/)
-      .filter((t) => t.length > 2);
-    const features = [...tokens, ...tokens.slice(1).map((t, i) => `${tokens[i]}_${t}`)];
+      .filter((token) => token.length > 2);
+    const features = [...tokens, ...tokens.slice(1).map((token, index) => `${tokens[index]}_${token}`)];
 
-    for (const f of features) {
-      const h = createHash('sha256').update(f).digest();
-      const idx = h.readUInt32BE(0) % EMBEDDING_DIMENSIONS;
+    for (const feature of features) {
+      const digest = createHash('sha256').update(feature).digest();
+      const bucket = digest.readUInt32BE(0) % EMBEDDING_DIMENSIONS;
 
-      v[idx]! += (h[4]! & 1) === 0 ? 1 : -1;
+      vector[bucket]! += (digest[4]! & 1) === 0 ? 1 : -1;
     }
 
-    const norm = Math.sqrt(v.reduce((a, x) => a + x * x, 0)) || 1;
+    const norm = Math.sqrt(vector.reduce((sum, component) => sum + component * component, 0)) || 1;
 
-    return v.map((x) => x / norm);
+    return vector.map((component) => component / norm);
   }
 }
 
@@ -40,15 +40,15 @@ export class OpenRouterEmbedding implements EmbeddingProvider {
   ) {}
 
   async embed(text: string): Promise<number[]> {
-    const res = await fetch(`${this.baseURL.replace(/\/$/, '')}/embeddings`, {
+    const response = await fetch(`${this.baseURL.replace(/\/$/, '')}/embeddings`, {
       method: 'POST',
       headers: { authorization: `Bearer ${this.apiKey}`, 'content-type': 'application/json' },
       body: JSON.stringify({ model: this.model, input: text.slice(0, 8000), dimensions: EMBEDDING_DIMENSIONS }),
       signal: AbortSignal.timeout(30_000),
     });
 
-    if (!res.ok) throw new Error(`Falha no provedor de embeddings: HTTP ${res.status}`);
-    const body = (await res.json()) as { data: Array<{ embedding: number[] }> };
+    if (!response.ok) throw new Error(`Falha no provedor de embeddings: HTTP ${response.status}`);
+    const body = (await response.json()) as { data: Array<{ embedding: number[] }> };
     const vec = body.data[0]?.embedding;
 
     if (!vec || vec.length !== EMBEDDING_DIMENSIONS) throw new Error(`Embedding com dimensão inesperada (${vec?.length})`);

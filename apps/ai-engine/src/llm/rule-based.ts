@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { AgentResult, HypothesisCategory, RecoveryPlanDraft, RootCauseAnalysis, SupervisorPlan } from '@aiops/shared-schemas';
 import type { CallContext, ChatMessage, LlmClient, ToolSpec, Usage } from './types.js';
 
-type Ev = NonNullable<CallContext['evidence']>[number];
+type EvidenceItem = NonNullable<CallContext['evidence']>[number];
 
 interface Signal {
   category: HypothesisCategory;
@@ -33,24 +33,59 @@ const TOOL_SEQUENCES: Record<string, (service: string) => Array<{ name: string; 
   ],
 };
 
-const get = (o: unknown, path: string): unknown =>
-  path.split('.').reduce<unknown>((acc, k) => (acc && typeof acc === 'object' ? (acc as Record<string, unknown>)[k] : undefined), o);
-const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const ERROR_PATTERNS: Array<{
+  pattern: RegExp;
+  category: HypothesisCategory;
+  title: string;
+  describe: (message: string, where: string, firstSeen: string) => string;
+}> = [
+  { pattern: /deadlock/i, category: 'database_lock', title: 'Deadlocks em transações', describe: (_message, where) => `Erros "deadlock detected": ${where}` },
+  {
+    pattern: /pool exhausted|timeout exceeded when trying to connect/i,
+    category: 'connection_pool_exhaustion',
+    title: 'Pool de conexões esgotado',
+    describe: (_message, where) => `Falhas ao obter conexão do pool: ${where}`,
+  },
+  {
+    pattern: /timeout after|carrier/i,
+    category: 'dependency_failure',
+    title: 'Timeout em dependência externa',
+    describe: (message, where) => `${message}: ${where}`,
+  },
+  {
+    pattern: /RangeError|Invalid currency/i,
+    category: 'application_error',
+    title: 'RangeError na formatação de moeda',
+    describe: (message, where, firstSeen) => `${message}: ${where}; primeira ocorrência ${firstSeen}`,
+  },
+  {
+    pattern: /TypeError|Cannot read properties/i,
+    category: 'application_error',
+    title: 'TypeError não tratado',
+    describe: (message, where) => `${message}: ${where}`,
+  },
+];
 
-export function detectSignals(evidence: readonly Ev[]): Signal[] {
-  const out: Signal[] = [];
-  const add = (e: Ev, category: HypothesisCategory, title: string, description: string, strength = 1) =>
-    out.push({ category, title, description, evidenceId: e.id, agent: e.agent, strength });
+const get = (source: unknown, path: string): unknown =>
+  path
+    .split('.')
+    .reduce<unknown>((current, segment) => (current && typeof current === 'object' ? (current as Record<string, unknown>)[segment] : undefined), source);
+const finiteNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
-  for (const e of evidence) {
-    const d = e.data as Record<string, unknown> | null;
+export function detectSignals(evidence: readonly EvidenceItem[]): Signal[] {
+  const signals: Signal[] = [];
+  const add = (record: EvidenceItem, category: HypothesisCategory, title: string, description: string, strength = 1) =>
+    signals.push({ category, title, description, evidenceId: record.id, agent: record.agent, strength });
 
-    if (!d) continue;
+  for (const record of evidence) {
+    const payload = record.data as Record<string, unknown> | null;
 
-    if (e.resource.startsWith('errors:')) {
-      const windowEnd = Date.parse(String(get(d, 'window.end') ?? '')) || Date.now();
+    if (!payload) continue;
 
-      for (const g of (d.groups as Array<{
+    if (record.resource.startsWith('errors:')) {
+      const windowEnd = Date.parse(String(get(payload, 'window.end') ?? '')) || Date.now();
+
+      for (const group of (payload.groups as Array<{
         sampleMessage: string;
         count: number;
         routes: string[];
@@ -58,64 +93,60 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
         lastSeen?: string;
         previousWindowCount: number;
       }>) ?? []) {
-        if (g.lastSeen && windowEnd - Date.parse(g.lastSeen) > 3 * 60_000) continue;
-        const m = g.sampleMessage;
-        const where = `${g.count} ocorrências em ${g.routes.join(', ') || 'rotas não identificadas'} (janela anterior: ${g.previousWindowCount})`;
+        if (group.lastSeen && windowEnd - Date.parse(group.lastSeen) > 3 * 60_000) continue;
+        const message = group.sampleMessage;
+        const where = `${group.count} ocorrências em ${group.routes.join(', ') || 'rotas não identificadas'} (janela anterior: ${group.previousWindowCount})`;
 
-        if (/deadlock/i.test(m)) add(e, 'database_lock', 'Deadlocks em transações', `Erros "deadlock detected": ${where}`, 2);
-        else if (/pool exhausted|timeout exceeded when trying to connect/i.test(m))
-          add(e, 'connection_pool_exhaustion', 'Pool de conexões esgotado', `Falhas ao obter conexão do pool: ${where}`, 2);
-        else if (/timeout after|carrier/i.test(m)) add(e, 'dependency_failure', 'Timeout em dependência externa', `${m}: ${where}`, 2);
-        else if (/RangeError|Invalid currency/i.test(m))
-          add(e, 'application_error', 'RangeError na formatação de moeda', `${m}: ${where}; primeira ocorrência ${g.firstSeen}`, 2);
-        else if (/TypeError|Cannot read properties/i.test(m)) add(e, 'application_error', 'TypeError não tratado', `${m}: ${where}`, 2);
+        const known = ERROR_PATTERNS.find(({ pattern }) => pattern.test(message));
+
+        if (known) add(record, known.category, known.title, known.describe(message, where, group.firstSeen), 2);
       }
     }
 
-    if (e.resource.startsWith('logs:')) {
-      const slow = ((d.lines as Array<{ fields: { http?: { route?: string; durationMs?: number } } }>) ?? []).filter(
-        (l) => (l.fields.http?.durationMs ?? 0) > 1500,
+    if (record.resource.startsWith('logs:')) {
+      const slow = ((payload.lines as Array<{ fields: { http?: { route?: string; durationMs?: number } } }>) ?? []).filter(
+        (line) => (line.fields.http?.durationMs ?? 0) > 1500,
       );
 
       if (slow.length >= 3) {
-        const routes = [...new Set(slow.map((l) => l.fields.http?.route))].join(', ');
+        const routes = [...new Set(slow.map((line) => line.fields.http?.route))].join(', ');
 
-        add(e, 'latency_degradation', 'Requisições lentas nos logs', `${slow.length} requisições acima de 1,5s (${routes})`, 1);
+        add(record, 'latency_degradation', 'Requisições lentas nos logs', `${slow.length} requisições acima de 1,5s (${routes})`, 1);
       }
     }
 
-    if (e.resource.startsWith('service:')) {
-      const cpu = num(get(d, 'metrics.cpu_cores.avg'));
-      const lag = num(get(d, 'metrics.event_loop_lag_p99_seconds.avg'));
+    if (record.resource.startsWith('service:')) {
+      const cpu = finiteNumber(get(payload, 'metrics.cpu_cores.avg'));
+      const lag = finiteNumber(get(payload, 'metrics.event_loop_lag_p99_seconds.avg'));
 
       if (cpu !== null && cpu > 0.5)
         add(
-          e,
+          record,
           'resource_saturation',
           'CPU elevada no processo',
           `Uso médio de CPU de ${cpu.toFixed(2)} cores${lag ? `, lag p99 do event loop ${lag.toFixed(2)}s` : ''}`,
           cpu > 0.8 ? 3 : 2,
         );
-      const routes = (get(d, 'p95LatencyByRouteSeconds') as Array<{ route: string; p95: number }>) ?? [];
-      const slowRoutes = routes.filter((r) => r.p95 > 1 && r.route !== '/deps/carrier-api/quote');
+      const routes = (get(payload, 'p95LatencyByRouteSeconds') as Array<{ route: string; p95: number }>) ?? [];
+      const slowRoutes = routes.filter((routeLatency) => routeLatency.p95 > 1 && routeLatency.route !== '/deps/carrier-api/quote');
 
       if (slowRoutes.length > 0 && slowRoutes.length <= 2) {
-        for (const r of slowRoutes) {
-          const cat: HypothesisCategory = r.route === '/api/orders' ? 'slow_query' : r.route === '/api/catalog' ? 'latency_degradation' : 'latency_degradation';
+        for (const routeLatency of slowRoutes) {
+          const category: HypothesisCategory = routeLatency.route === '/api/orders' ? 'slow_query' : 'latency_degradation';
 
-          add(e, cat, `Latência elevada em ${r.route}`, `p95 de ${r.p95.toFixed(2)}s em ${r.route}`, 1);
+          add(record, category, `Latência elevada em ${routeLatency.route}`, `p95 de ${routeLatency.p95.toFixed(2)}s em ${routeLatency.route}`, 1);
         }
       }
     }
 
-    if (e.resource === 'query' && /cache_requests_total/.test(String(d.query))) {
-      const res = (d.result as Array<{ labels: { result?: string }; value: number }>) ?? [];
-      const hit = res.find((r) => r.labels.result === 'hit')?.value ?? 0;
-      const miss = res.find((r) => r.labels.result === 'miss')?.value ?? 0;
+    if (record.resource === 'query' && /cache_requests_total/.test(String(payload.query))) {
+      const cacheResults = (payload.result as Array<{ labels: { result?: string }; value: number }>) ?? [];
+      const hit = cacheResults.find((entry) => entry.labels.result === 'hit')?.value ?? 0;
+      const miss = cacheResults.find((entry) => entry.labels.result === 'miss')?.value ?? 0;
 
       if (miss > 0 && hit / (hit + miss) < 0.2)
         add(
-          e,
+          record,
           'latency_degradation',
           'Cache do catálogo ineficaz',
           `Taxa de acerto do cache ${((hit / (hit + miss)) * 100).toFixed(1)}% (${miss.toFixed(2)} misses/s)`,
@@ -123,7 +154,7 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
         );
     }
 
-    if (e.resource === 'query' && /http_requests_total/.test(String(d.query)) && /status=~/.test(String(d.query))) {
+    if (record.resource === 'query' && /http_requests_total/.test(String(payload.query)) && /status=~/.test(String(payload.query))) {
       const byStatus: Record<string, HypothesisCategory> = {
         '409': 'database_lock',
         '503': 'connection_pool_exhaustion',
@@ -131,27 +162,27 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
         '500': 'application_error',
       };
 
-      for (const r of (d.result as Array<{ labels: { route?: string; status?: string }; value: number }>) ?? []) {
-        const cat = byStatus[r.labels.status ?? ''];
+      for (const series of (payload.result as Array<{ labels: { route?: string; status?: string }; value: number }>) ?? []) {
+        const category = byStatus[series.labels.status ?? ''];
 
-        if (cat && r.value >= 0.05)
+        if (category && series.value >= 0.05)
           add(
-            e,
-            cat,
-            `HTTP ${r.labels.status} em ${r.labels.route}`,
-            `${r.value.toFixed(2)} respostas ${r.labels.status}/s em ${r.labels.route} (média de 2 min)`,
+            record,
+            category,
+            `HTTP ${series.labels.status} em ${series.labels.route}`,
+            `${series.value.toFixed(2)} respostas ${series.labels.status}/s em ${series.labels.route} (média de 2 min)`,
             1,
           );
       }
     }
 
-    if (e.resource === 'deployments') {
-      const items = (d.items as Array<{ version: string; minutesAgo: number; changedFiles: string[]; active: boolean; kind: string }>) ?? [];
-      const recent = items.find((i) => i.active && i.minutesAgo <= 60 && i.kind === 'deploy');
+    if (record.resource === 'deployments') {
+      const items = (payload.items as Array<{ version: string; minutesAgo: number; changedFiles: string[]; active: boolean; kind: string }>) ?? [];
+      const recent = items.find((deployment) => deployment.active && deployment.minutesAgo <= 60 && deployment.kind === 'deploy');
 
       if (recent)
         add(
-          e,
+          record,
           'deployment_regression',
           `Deploy recente ${recent.version}`,
           `Versão ${recent.version} implantada há ${recent.minutesAgo} min alterando ${recent.changedFiles.join(', ')}`,
@@ -159,20 +190,20 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
         );
     }
 
-    if (e.resource === 'pg_stat_activity') {
-      const rows = (d.longLivedConnections as Array<{ application: string }>) ?? [];
-      const leaked = rows.filter((r) => /^demo-api-gen/.test(r.application ?? '')).length;
+    if (record.resource === 'pg_stat_activity') {
+      const rows = (payload.longLivedConnections as Array<{ application: string }>) ?? [];
+      const leaked = rows.filter((connection) => /^demo-api-gen/.test(connection.application ?? '')).length;
 
-      if (leaked >= 5) add(e, 'connection_pool_exhaustion', 'Conexões ociosas presas', `${leaked} conexões da aplicação ociosas há mais de 10s`, 2);
+      if (leaked >= 5) add(record, 'connection_pool_exhaustion', 'Conexões ociosas presas', `${leaked} conexões da aplicação ociosas há mais de 10s`, 2);
     }
 
-    if (e.resource === 'pg_stat_statements') {
-      const running = (d.currentlyRunning as Array<{ running_seconds: number; query: string }>) ?? [];
-      const longRunning = running.filter((r) => r.running_seconds > 0.8 && !/pg_sleep/.test(r.query));
+    if (record.resource === 'pg_stat_statements') {
+      const running = (payload.currentlyRunning as Array<{ running_seconds: number; query: string }>) ?? [];
+      const longRunning = running.filter((runningQuery) => runningQuery.running_seconds > 0.8 && !/pg_sleep/.test(runningQuery.query));
 
       if (longRunning.length)
         add(
-          e,
+          record,
           'slow_query',
           'Consultas longas em execução',
           `${longRunning.length} consulta(s) rodando há mais de 0,8s: ${longRunning[0]!.query.slice(0, 120)}`,
@@ -180,14 +211,14 @@ export function detectSignals(evidence: readonly Ev[]): Signal[] {
         );
     }
 
-    if (e.resource === 'pg_locks') {
-      const pairs = (d.blockingPairs as unknown[]) ?? [];
+    if (record.resource === 'pg_locks') {
+      const pairs = (payload.blockingPairs as unknown[]) ?? [];
 
-      if (pairs.length) add(e, 'database_lock', 'Sessões bloqueadas por locks', `${pairs.length} sessão(ões) aguardando locks`, 1);
+      if (pairs.length) add(record, 'database_lock', 'Sessões bloqueadas por locks', `${pairs.length} sessão(ões) aguardando locks`, 1);
     }
   }
 
-  return out;
+  return signals;
 }
 
 const OBJECTIVES: Record<string, string> = {
@@ -197,21 +228,21 @@ const OBJECTIVES: Record<string, string> = {
   database_analyst: 'Avaliar conexões, consultas lentas e locks no banco do serviço.',
 };
 
-function agentResult(agent: string, evidence: readonly Ev[]): AgentResult {
-  const signals = detectSignals(evidence.filter((e) => e.agent === agent));
-  const findings = signals.map((s) => ({
-    title: s.title,
-    description: s.description,
-    severity: s.strength >= 2 ? ('high' as const) : ('medium' as const),
-    evidenceIds: [s.evidenceId],
-    confidence: Math.min(0.9, 0.4 + 0.2 * s.strength),
+function agentResult(agent: string, evidence: readonly EvidenceItem[]): AgentResult {
+  const signals = detectSignals(evidence.filter((record) => record.agent === agent));
+  const findings = signals.map((signal) => ({
+    title: signal.title,
+    description: signal.description,
+    severity: signal.strength >= 2 ? ('high' as const) : ('medium' as const),
+    evidenceIds: [signal.evidenceId],
+    confidence: Math.min(0.9, 0.4 + 0.2 * signal.strength),
   }));
 
   return {
     agentName: agent as AgentResult['agentName'],
     status: findings.length ? 'completed' : evidence.length ? 'partial' : 'failed',
     summary: findings.length
-      ? `Regras detectaram ${findings.length} sinal(is): ${signals.map((s) => s.title).join('; ')}`
+      ? `Regras detectaram ${findings.length} sinal(is): ${signals.map((signal) => signal.title).join('; ')}`
       : 'Nenhum sinal anômalo detectado pelas regras nas evidências coletadas.',
     findings,
     suggestedNextSteps: [],
@@ -219,29 +250,33 @@ function agentResult(agent: string, evidence: readonly Ev[]): AgentResult {
   };
 }
 
-function rootCause(evidence: readonly Ev[]): RootCauseAnalysis {
+function rootCause(evidence: readonly EvidenceItem[]): RootCauseAnalysis {
   const signals = detectSignals(evidence);
-  const deploy = signals.find((s) => s.category === 'deployment_regression');
-  const rangeError = signals.find((s) => /RangeError/.test(s.title));
+  const deploy = signals.find((signal) => signal.category === 'deployment_regression');
+  const rangeError = signals.find((signal) => /RangeError/.test(signal.title));
   const groups = new Map<HypothesisCategory, Signal[]>();
 
-  for (const s of signals) {
-    const cat = deploy && rangeError && s.category === 'application_error' ? 'deployment_regression' : s.category;
+  for (const signal of signals) {
+    const cat = deploy && rangeError && signal.category === 'application_error' ? 'deployment_regression' : signal.category;
 
-    groups.set(cat, [...(groups.get(cat) ?? []), s]);
+    groups.set(cat, [...(groups.get(cat) ?? []), signal]);
   }
 
   if (!deploy) groups.delete('deployment_regression');
   else if (!rangeError && (groups.get('deployment_regression')?.length ?? 0) === 1) {
     groups.set(
       'deployment_regression',
-      groups.get('deployment_regression')!.map((s) => ({ ...s, strength: 0.5 })),
+      groups.get('deployment_regression')!.map((signal) => ({ ...signal, strength: 0.5 })),
     );
   }
 
   const ranked = [...groups.entries()]
-    .map(([category, sigs]) => ({ category, sigs, weight: sigs.reduce((a, s) => a + s.strength, 0) + new Set(sigs.map((s) => s.agent)).size }))
-    .sort((a, b) => b.weight - a.weight)
+    .map(([category, sigs]) => ({
+      category,
+      sigs,
+      weight: sigs.reduce((total, signal) => total + signal.strength, 0) + new Set(sigs.map((signal) => signal.agent)).size,
+    }))
+    .sort((left, right) => right.weight - left.weight)
     .slice(0, 4);
 
   if (ranked.length === 0) {
@@ -264,16 +299,16 @@ function rootCause(evidence: readonly Ev[]): RootCauseAnalysis {
     };
   }
 
-  const hypotheses = ranked.map((r, i) => ({
-    title: r.sigs[0]!.title,
-    description: r.sigs
-      .map((s) => s.description)
+  const hypotheses = ranked.map((candidate, rank) => ({
+    title: candidate.sigs[0]!.title,
+    description: candidate.sigs
+      .map((signal) => signal.description)
       .join(' | ')
       .slice(0, 3900),
-    category: r.category,
-    supportingEvidenceIds: [...new Set(r.sigs.map((s) => s.evidenceId))],
-    contradictingEvidenceIds: i === 0 ? [] : [...new Set(ranked[0]!.sigs.map((s) => s.evidenceId))].slice(0, 2),
-    confidence: Math.min(0.9, 0.3 + 0.12 * r.weight),
+    category: candidate.category,
+    supportingEvidenceIds: [...new Set(candidate.sigs.map((signal) => signal.evidenceId))],
+    contradictingEvidenceIds: rank === 0 ? [] : [...new Set(ranked[0]!.sigs.map((signal) => signal.evidenceId))].slice(0, 2),
+    confidence: Math.min(0.9, 0.3 + 0.12 * candidate.weight),
   }));
   const top = ranked[0]!;
 
@@ -281,7 +316,7 @@ function rootCause(evidence: readonly Ev[]): RootCauseAnalysis {
     hypotheses,
     mostLikelyIndex: 0,
     explanation:
-      `Regras determinísticas: ${top.sigs.length} sinal(is) de ${new Set(top.sigs.map((s) => s.agent)).size} fonte(s) apontam para ${top.category}. ${top.sigs.map((s) => s.description).join(' | ')}`.slice(
+      `Regras determinísticas: ${top.sigs.length} sinal(is) de ${new Set(top.sigs.map((signal) => signal.agent)).size} fonte(s) apontam para ${top.category}. ${top.sigs.map((signal) => signal.description).join(' | ')}`.slice(
         0,
         5900,
       ),
@@ -291,7 +326,7 @@ function rootCause(evidence: readonly Ev[]): RootCauseAnalysis {
   };
 }
 
-function recoveryPlan(category: string, evidence: readonly Ev[]): RecoveryPlanDraft {
+function recoveryPlan(category: string, evidence: readonly EvidenceItem[]): RecoveryPlanDraft {
   const verification = [
     { description: 'Taxa de erro 5xx abaixo de 2%', kind: 'error_rate_below' as const, threshold: 0.02 },
     { description: 'Endpoint de saúde respondendo OK', kind: 'health_endpoint_ok' as const },
@@ -303,23 +338,24 @@ function recoveryPlan(category: string, evidence: readonly Ev[]): RecoveryPlanDr
     verification,
     rollbackStrategy: 'Reativar a flag/versão anterior caso a verificação indique piora',
   };
-  const flag = (f: string, rationale: string): RecoveryPlanDraft => ({
+  const flag = (scenario: string, rationale: string): RecoveryPlanDraft => ({
     ...base,
-    summary: `Desativar a flag ${f}`,
+    summary: `Desativar a flag ${scenario}`,
     riskLevel: 'low',
-    steps: [{ operation: 'disable_feature_flag', params: { flag: f as 'http-500' }, rationale }],
+    steps: [{ operation: 'disable_feature_flag', params: { flag: scenario as 'http-500' }, rationale }],
   });
 
   switch (category) {
     case 'deployment_regression': {
-      const deployments = evidence.find((e) => e.resource === 'deployments')?.data as { items?: Array<{ version: string; active: boolean }> } | undefined;
-      const prev = deployments?.items?.find((i) => !i.active)?.version ?? 'v1.3.2';
+      const deployments = evidence.find((record) => record.resource === 'deployments')?.data as
+        { items?: Array<{ version: string; active: boolean }> } | undefined;
+      const previousVersion = deployments?.items?.find((deployment) => !deployment.active)?.version ?? 'v1.3.2';
 
       return {
         ...base,
-        summary: `Rollback para ${prev}`,
+        summary: `Rollback para ${previousVersion}`,
         riskLevel: 'medium',
-        steps: [{ operation: 'rollback_deployment', params: { targetVersion: prev }, rationale: 'Reverter a versão que introduziu a regressão' }],
+        steps: [{ operation: 'rollback_deployment', params: { targetVersion: previousVersion }, rationale: 'Reverter a versão que introduziu a regressão' }],
         rollbackStrategy: 'Reimplantar a versão atual após correção',
       };
     }
@@ -353,22 +389,22 @@ export class RuleBasedLlmClient implements LlmClient {
   readonly mode = 'rule-based' as const;
   readonly model = 'rule-based-v1';
 
-  async chat(messages: ChatMessage[], _tools: ToolSpec[], ctx: CallContext) {
-    const service = String(ctx.meta?.service ?? '');
-    const seq = TOOL_SEQUENCES[ctx.agent]?.(service) ?? [];
-    const done = messages.filter((m) => m.role === 'tool').length;
+  async chat(messages: ChatMessage[], _tools: ToolSpec[], callContext: CallContext) {
+    const service = String(callContext.meta?.service ?? '');
+    const seq = TOOL_SEQUENCES[callContext.agent]?.(service) ?? [];
+    const done = messages.filter((message) => message.role === 'tool').length;
     const next = seq[done];
 
     if (!next) return { message: { role: 'assistant' as const, content: 'Coleta concluída.' }, usage: ZERO };
 
     return {
-      message: { role: 'assistant' as const, content: '', toolCalls: [{ id: `rb_${ctx.agent}_${done}`, name: next.name, args: next.args }] },
+      message: { role: 'assistant' as const, content: '', toolCalls: [{ id: `rb_${callContext.agent}_${done}`, name: next.name, args: next.args }] },
       usage: ZERO,
     };
   }
 
-  async structured<S extends z.ZodType>(_messages: ChatMessage[], schema: S, name: string, ctx: CallContext) {
-    const evidence = ctx.evidence ?? [];
+  async structured<S extends z.ZodType>(_messages: ChatMessage[], schema: S, name: string, callContext: CallContext) {
+    const evidence = callContext.evidence ?? [];
     let value: unknown;
 
     if (name === 'investigation_plan') {
@@ -377,11 +413,11 @@ export class RuleBasedLlmClient implements LlmClient {
         tasks: Object.entries(OBJECTIVES).map(([agent, objective]) => ({ agent: agent as SupervisorPlan['tasks'][number]['agent'], objective })),
       } satisfies SupervisorPlan;
     } else if (name === 'agent_result') {
-      value = agentResult(ctx.agent, evidence);
+      value = agentResult(callContext.agent, evidence);
     } else if (name === 'root_cause_analysis') {
       value = rootCause(evidence);
     } else if (name === 'recovery_plan') {
-      const diagnosis = ctx.meta?.diagnosis as { category: string } | undefined;
+      const diagnosis = callContext.meta?.diagnosis as { category: string } | undefined;
 
       value = recoveryPlan(diagnosis?.category ?? 'unknown', evidence);
     } else {

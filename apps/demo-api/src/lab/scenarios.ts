@@ -65,17 +65,20 @@ export const SCENARIOS = {
 
 export type ScenarioId = keyof typeof SCENARIOS;
 export const SCENARIO_IDS = Object.keys(SCENARIOS) as ScenarioId[];
-export const isScenarioId = (v: string): v is ScenarioId => v in SCENARIOS;
+export const isScenarioId = (value: string): value is ScenarioId => value in SCENARIOS;
 
 export class ScenarioState {
   private flags = new Map<ScenarioId, { enabled: boolean; since: Date }>();
 
-  constructor(private readonly db: Database) {}
+  constructor(private readonly database: Database) {}
 
   async load(): Promise<void> {
-    const { rows } = await this.db.query<{ name: string; enabled: boolean; updated_at: Date }>('flags', 'SELECT name, enabled, updated_at FROM lab_flags');
+    const { rows } = await this.database.query<{ name: string; enabled: boolean; updated_at: Date }>(
+      'flags',
+      'SELECT name, enabled, updated_at FROM lab_flags',
+    );
 
-    for (const r of rows) if (isScenarioId(r.name)) this.flags.set(r.name, { enabled: r.enabled, since: r.updated_at });
+    for (const row of rows) if (isScenarioId(row.name)) this.flags.set(row.name, { enabled: row.enabled, since: row.updated_at });
   }
 
   isOn(id: ScenarioId): boolean {
@@ -83,15 +86,15 @@ export class ScenarioState {
   }
 
   enabledSince(id: ScenarioId): Date | undefined {
-    const f = this.flags.get(id);
+    const flag = this.flags.get(id);
 
-    return f?.enabled ? f.since : undefined;
+    return flag?.enabled ? flag.since : undefined;
   }
 
   async set(id: ScenarioId, enabled: boolean, actor: string): Promise<void> {
     const since = new Date();
 
-    await this.db.query(
+    await this.database.query(
       'flags',
       `INSERT INTO lab_flags (name, enabled, updated_at) VALUES ($1,$2,$3)
        ON CONFLICT (name) DO UPDATE SET enabled = EXCLUDED.enabled, updated_at = EXCLUDED.updated_at`,

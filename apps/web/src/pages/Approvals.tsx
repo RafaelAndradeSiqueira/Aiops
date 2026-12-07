@@ -3,17 +3,17 @@ import { useState } from 'react';
 import { api, can } from '../api.js';
 import type { Role } from '@aiops/shared-types';
 import { Link } from '../router.js';
-import { Badge, Card, Empty, fmtDate, Loading } from '../ui.js';
+import { Badge, Card, Empty, formatDate, Loading } from '../ui.js';
 
 export function ApprovalActions({ id, role, planHash }: { id: string; role?: Role | undefined; planHash: string }) {
-  const qc = useQueryClient();
+  const queryClient = useQueryClient();
   const [comment, setComment] = useState('');
   const [confirm, setConfirm] = useState<'approve' | 'reject' | null>(null);
-  const m = useMutation({
+  const decision = useMutation({
     mutationFn: (kind: 'approve' | 'reject') => api(`/approvals/${id}/${kind}`, { method: 'POST', body: { comment: comment || undefined } }),
     onSuccess: () => {
       setConfirm(null);
-      void qc.invalidateQueries();
+      void queryClient.invalidateQueries();
     },
   });
 
@@ -36,14 +36,14 @@ export function ApprovalActions({ id, role, planHash }: { id: string; role?: Rol
             {confirm === 'approve' ? 'Aprovar a execução EXATA deste plano' : 'Rejeitar este plano'} (hash <code>{planHash.slice(0, 12)}…</code>)?{' '}
             {confirm === 'approve' && 'O executor revalidará papel, prazo, hash e pré-condições antes de agir.'}
           </p>
-          <input placeholder="Comentário (opcional)" value={comment} onChange={(e) => setComment(e.target.value)} />
-          <button className={confirm === 'approve' ? 'primary' : 'danger'} disabled={m.isPending} onClick={() => m.mutate(confirm)}>
+          <input placeholder="Comentário (opcional)" value={comment} onChange={(event) => setComment(event.target.value)} />
+          <button className={confirm === 'approve' ? 'primary' : 'danger'} disabled={decision.isPending} onClick={() => decision.mutate(confirm)}>
             Confirmar
           </button>
           <button onClick={() => setConfirm(null)}>Cancelar</button>
         </div>
       )}
-      {m.error && <p className="error">{(m.error as Error).message}</p>}
+      {decision.error && <p className="error">{(decision.error as Error).message}</p>}
     </div>
   );
 }
@@ -70,7 +70,7 @@ interface Approval {
 
 export function ApprovalsPage({ role }: { role?: Role | undefined }) {
   const [status, setStatus] = useState('PENDING');
-  const q = useQuery({
+  const approvals = useQuery({
     queryKey: ['approvals', status],
     queryFn: () => api<Approval[]>(`/approvals${status ? `?status=${status}` : ''}`),
     refetchInterval: 10_000,
@@ -82,41 +82,42 @@ export function ApprovalsPage({ role }: { role?: Role | undefined }) {
       <p className="muted">Nenhuma operação é executada sem aprovação explícita de um OWNER/ADMIN. A aprovação vale apenas para o plano com o hash exibido.</p>
       <Card
         actions={
-          <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filtrar status">
+          <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Filtrar status">
             <option value="">Todas</option>
-            {['PENDING', 'APPROVED', 'REJECTED', 'EXECUTED', 'EXPIRED', 'INVALIDATED'].map((s) => (
-              <option key={s}>{s}</option>
+            {['PENDING', 'APPROVED', 'REJECTED', 'EXECUTED', 'EXPIRED', 'INVALIDATED'].map((statusOption) => (
+              <option key={statusOption}>{statusOption}</option>
             ))}
           </select>
         }
       >
-        {!q.data ? (
-          <Loading error={q.error} />
-        ) : q.data.length === 0 ? (
+        {!approvals.data ? (
+          <Loading error={approvals.error} />
+        ) : approvals.data.length === 0 ? (
           <Empty>Nenhuma aprovação.</Empty>
         ) : (
-          q.data.map((a) => (
-            <div key={a.id} className="approval-card">
+          approvals.data.map((approval) => (
+            <div key={approval.id} className="approval-card">
               <div>
-                <Badge value={a.status} /> <Badge value={`risco ${a.recoveryPlan.riskLevel}`} kind={a.recoveryPlan.riskLevel} />{' '}
+                <Badge value={approval.status} /> <Badge value={`risco ${approval.recoveryPlan.riskLevel}`} kind={approval.recoveryPlan.riskLevel} />{' '}
                 <strong>
-                  <Link to={`/investigations/${a.recoveryPlan.investigationId}`}>{a.recoveryPlan.investigation.incident.title}</Link>
+                  <Link to={`/investigations/${approval.recoveryPlan.investigationId}`}>{approval.recoveryPlan.investigation.incident.title}</Link>
                 </strong>
                 <span className="muted small">
                   {' '}
-                  · {a.environment} · plano v{a.planVersion} · solicitado {fmtDate(a.requestedAt)} · expira {fmtDate(a.expiresAt)}
+                  · {approval.environment} · plano v{approval.planVersion} · solicitado {formatDate(approval.requestedAt)} · expira{' '}
+                  {formatDate(approval.expiresAt)}
                 </span>
               </div>
-              <p>{a.recoveryPlan.summary}</p>
+              <p>{approval.recoveryPlan.summary}</p>
               <ol className="small">
-                {a.recoveryPlan.steps.map((s, n) => (
-                  <li key={n}>
-                    <code>{s.operation}</code> <code className="muted">{JSON.stringify(s.params)}</code>
+                {approval.recoveryPlan.steps.map((step, index) => (
+                  <li key={index}>
+                    <code>{step.operation}</code> <code className="muted">{JSON.stringify(step.params)}</code>
                   </li>
                 ))}
               </ol>
-              {a.invalidReason && <p className="error small">{a.invalidReason}</p>}
-              {a.status === 'PENDING' && <ApprovalActions id={a.id} role={role} planHash={a.planHash} />}
+              {approval.invalidReason && <p className="error small">{approval.invalidReason}</p>}
+              {approval.status === 'PENDING' && <ApprovalActions id={approval.id} role={role} planHash={approval.planHash} />}
             </div>
           ))
         )}

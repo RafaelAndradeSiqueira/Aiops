@@ -15,19 +15,20 @@ export class AccessGuard implements CanActivate {
     @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
 
-  private meta<T>(key: string, ctx: ExecutionContext): T | undefined {
-    return this.reflector.getAllAndOverride<T>(key, [ctx.getHandler(), ctx.getClass()]);
+  private getMetadata<T>(key: string, executionContext: ExecutionContext): T | undefined {
+    return this.reflector.getAllAndOverride<T>(key, [executionContext.getHandler(), executionContext.getClass()]);
   }
 
-  async canActivate(ctx: ExecutionContext): Promise<boolean> {
-    if (ctx.getType() !== 'http') return true;
-    if (this.meta<boolean>(IS_PUBLIC, ctx)) return true;
-    const req = ctx.switchToHttp().getRequest<AuthedRequest>();
+  async canActivate(executionContext: ExecutionContext): Promise<boolean> {
+    if (executionContext.getType() !== 'http') return true;
+    if (this.getMetadata<boolean>(IS_PUBLIC, executionContext)) return true;
+    const request = executionContext.switchToHttp().getRequest<AuthedRequest>();
 
-    const header = req.headers.authorization;
+    const header = request.headers.authorization;
     let token = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
 
-    if (!token && this.meta<boolean>(QUERY_TOKEN, ctx) && typeof req.query.access_token === 'string') token = req.query.access_token;
+    if (!token && this.getMetadata<boolean>(QUERY_TOKEN, executionContext) && typeof request.query.access_token === 'string')
+      token = request.query.access_token;
     if (!token) throw new UnauthorizedException('Token ausente');
     let payload: { sub: string; email: string };
 
@@ -37,13 +38,13 @@ export class AccessGuard implements CanActivate {
       throw new UnauthorizedException('Token inválido ou expirado');
     }
 
-    req.user = { userId: payload.sub, email: payload.email };
-    if (this.meta<boolean>(NO_TENANT, ctx)) return true;
+    request.user = { userId: payload.sub, email: payload.email };
+    if (this.getMetadata<boolean>(NO_TENANT, executionContext)) return true;
 
-    const orgHeader = req.headers['x-organization-id'];
+    const orgHeader = request.headers['x-organization-id'];
     const orgId =
       (Array.isArray(orgHeader) ? orgHeader[0] : orgHeader) ??
-      (this.meta<boolean>(QUERY_TOKEN, ctx) && typeof req.query.org === 'string' ? req.query.org : undefined);
+      (this.getMetadata<boolean>(QUERY_TOKEN, executionContext) && typeof request.query.org === 'string' ? request.query.org : undefined);
 
     if (!orgId || !UUID.test(orgId)) throw new ForbiddenException('Cabeçalho X-Organization-Id ausente ou inválido');
     const membership = await this.prisma.client.organizationMember.findUnique({
@@ -51,11 +52,11 @@ export class AccessGuard implements CanActivate {
     });
 
     if (!membership) throw new ForbiddenException('Sem acesso a esta organização');
-    req.ctx = { userId: payload.sub, email: payload.email, organizationId: orgId, role: membership.role as Role, ip: req.ip };
+    request.ctx = { userId: payload.sub, email: payload.email, organizationId: orgId, role: membership.role as Role, ip: request.ip };
 
-    const permission = this.meta<Permission>(PERMISSION, ctx) ?? 'read';
+    const permission = this.getMetadata<Permission>(PERMISSION, executionContext) ?? 'read';
 
-    if (!hasPermission(req.ctx.role, permission)) throw new ForbiddenException(`Permissão necessária: ${permission}`);
+    if (!hasPermission(request.ctx.role, permission)) throw new ForbiddenException(`Permissão necessária: ${permission}`);
 
     return true;
   }

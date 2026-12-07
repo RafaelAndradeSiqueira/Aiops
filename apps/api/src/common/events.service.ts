@@ -16,13 +16,13 @@ export class EventsService implements OnModuleDestroy {
       const { host, port, password } = redisConnectionOptions(env.REDIS_URL);
 
       this.redis = new Redis({ host, port, password });
-      this.redis.on('message', (channel: string, raw: string) => {
+      this.redis.on('message', (channel: string, message: string) => {
         const listeners = this.listeners.get(channel);
 
         if (!listeners) return;
 
         try {
-          const event = JSON.parse(raw) as InvestigationEvent;
+          const event = JSON.parse(message) as InvestigationEvent;
 
           for (const listener of listeners) listener(event);
         } catch {}

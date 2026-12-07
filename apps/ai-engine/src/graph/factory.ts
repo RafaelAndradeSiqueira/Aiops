@@ -1,6 +1,6 @@
 import { llmEnvSchema, parseEnv } from '@aiops/config';
 import { createLogger } from '@aiops/logger';
-import { createLlmClient } from '../llm/factory.js';
+import { createLlmClient } from '../llm/openrouter.js';
 import { Budget, withBudget } from '../llm/types.js';
 import { McpHub } from '../mcp/hub.js';
 import { buildReadServers, integrationIdsByServer, type ResolvedIntegration } from '../mcp/launch-config.js';

@@ -19,14 +19,14 @@ export class QueueService implements OnModuleDestroy {
     return queue;
   }
 
-  add(queue: QueueName, name: string, data: Record<string, unknown>, jobId: string, opts: JobsOptions = {}) {
+  add(queue: QueueName, name: string, data: Record<string, unknown>, jobId: string, jobOptions: JobsOptions = {}) {
     return this.queue(queue).add(name, data, {
       jobId,
       attempts: 3,
       backoff: { type: 'exponential', delay: 5000 },
       removeOnComplete: 500,
       removeOnFail: 1000,
-      ...opts,
+      ...jobOptions,
     });
   }
 

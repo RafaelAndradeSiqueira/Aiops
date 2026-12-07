@@ -31,25 +31,25 @@ interface LabRow {
   kind: string;
 }
 
-const fromLab = (r: LabRow): Deployment => ({
-  version: r.version,
-  commit: r.commit_sha,
-  author: r.author,
-  description: r.description,
-  changedFiles: r.changed_files,
-  deployedAt: new Date(r.deployed_at).toISOString(),
-  status: r.status,
-  active: r.active,
-  kind: r.kind,
+const fromLab = (row: LabRow): Deployment => ({
+  version: row.version,
+  commit: row.commit_sha,
+  author: row.author,
+  description: row.description,
+  changedFiles: row.changed_files,
+  deployedAt: new Date(row.deployed_at).toISOString(),
+  status: row.status,
+  active: row.active,
+  kind: row.kind,
 });
 
 export class LabDeploymentProvider implements DeploymentProvider {
   readonly name = 'lab-deployments';
   constructor(readonly baseUrl: string) {}
   async history(limit: number) {
-    const res = await httpJson<{ active: string; items: LabRow[] }>(`${this.baseUrl}/lab/deployments?limit=${limit}`);
+    const response = await httpJson<{ active: string; items: LabRow[] }>(`${this.baseUrl}/lab/deployments?limit=${limit}`);
 
-    return { active: res.active, items: res.items.map(fromLab) };
+    return { active: response.active, items: response.items.map(fromLab) };
   }
 
   async details(version: string) {
@@ -75,15 +75,18 @@ export function createDeploymentServer(env: NodeJS.ProcessEnv = process.env, pro
     description: 'Lista os deployments mais recentes do serviço (versão, commit, autor, horário, arquivos alterados) e a versão ativa.',
     input: { limit: z.number().int().min(1).max(50).default(10) },
     handler: async ({ limit }) => {
-      const p = get();
-      const h = await p.history(limit);
+      const registry = get();
+      const history = await registry.history(limit);
       const now = Date.now();
 
       return {
-        provider: p.name,
+        provider: registry.name,
         resource: 'deployments',
-        sourceReference: `${p.baseUrl}/lab/deployments`,
-        data: { activeVersion: h.active, items: h.items.map((d) => ({ ...d, minutesAgo: Math.round((now - new Date(d.deployedAt).getTime()) / 60_000) })) },
+        sourceReference: `${registry.baseUrl}/lab/deployments`,
+        data: {
+          activeVersion: history.active,
+          items: history.items.map((deployment) => ({ ...deployment, minutesAgo: Math.round((now - new Date(deployment.deployedAt).getTime()) / 60_000) })),
+        },
       };
     },
   });
@@ -93,10 +96,15 @@ export function createDeploymentServer(env: NodeJS.ProcessEnv = process.env, pro
     title: 'Detalhes de um deployment',
     description: 'Detalhes de uma versão implantada: commit, autor, descrição e arquivos alterados.',
     input: { version },
-    handler: async ({ version: v }) => {
-      const p = get();
+    handler: async ({ version: requestedVersion }) => {
+      const registry = get();
 
-      return { provider: p.name, resource: `deployment:${v}`, sourceReference: `${p.baseUrl}/lab/deployments/${v}`, data: await p.details(v) };
+      return {
+        provider: registry.name,
+        resource: `deployment:${requestedVersion}`,
+        sourceReference: `${registry.baseUrl}/lab/deployments/${requestedVersion}`,
+        data: await registry.details(requestedVersion),
+      };
     },
   });
 
@@ -106,25 +114,25 @@ export function createDeploymentServer(env: NodeJS.ProcessEnv = process.env, pro
     description: 'Compara duas versões: intervalo de tempo entre elas, deployments intermediários e conjunto de arquivos alterados.',
     input: { fromVersion: version, toVersion: version },
     handler: async ({ fromVersion, toVersion }) => {
-      const p = get();
-      const h = await p.history(50);
-      const from = h.items.find((d) => d.version === fromVersion);
-      const to = h.items.find((d) => d.version === toVersion);
+      const registry = get();
+      const history = await registry.history(50);
+      const from = history.items.find((deployment) => deployment.version === fromVersion);
+      const to = history.items.find((deployment) => deployment.version === toVersion);
 
       if (!from || !to) throw new Error('Versão não encontrada no histórico');
-      const [a, b] = from.deployedAt <= to.deployedAt ? [from, to] : [to, from];
-      const between = h.items.filter((d) => d.deployedAt > a.deployedAt && d.deployedAt <= b.deployedAt);
+      const [older, newer] = from.deployedAt <= to.deployedAt ? [from, to] : [to, from];
+      const between = history.items.filter((deployment) => deployment.deployedAt > older.deployedAt && deployment.deployedAt <= newer.deployedAt);
 
       return {
-        provider: p.name,
+        provider: registry.name,
         resource: `compare:${fromVersion}..${toVersion}`,
-        sourceReference: `${p.baseUrl}/lab/deployments`,
+        sourceReference: `${registry.baseUrl}/lab/deployments`,
         data: {
-          from: a,
-          to: b,
-          hoursBetween: Math.round(((new Date(b.deployedAt).getTime() - new Date(a.deployedAt).getTime()) / 3_600_000) * 10) / 10,
-          deploymentsInBetween: between.map((d) => d.version),
-          changedFiles: [...new Set(between.flatMap((d) => d.changedFiles))],
+          from: older,
+          to: newer,
+          hoursBetween: Math.round(((new Date(newer.deployedAt).getTime() - new Date(older.deployedAt).getTime()) / 3_600_000) * 10) / 10,
+          deploymentsInBetween: between.map((deployment) => deployment.version),
+          changedFiles: [...new Set(between.flatMap((deployment) => deployment.changedFiles))],
         },
       };
     },

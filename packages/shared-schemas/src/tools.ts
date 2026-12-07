@@ -23,9 +23,12 @@ export const AGENT_TOOL_ALLOWLIST: Record<InvestigatorAgentName, readonly string
     qualifiedToolName('sentry', 'get_error_details'),
     qualifiedToolName('sentry', 'get_issue_events'),
   ],
-  metrics_analyst: MCP_TOOLS.observability.map((t) => qualifiedToolName('observability', t)),
-  deployment_analyst: [...MCP_TOOLS.deployment.map((t) => qualifiedToolName('deployment', t)), ...MCP_TOOLS.github.map((t) => qualifiedToolName('github', t))],
-  database_analyst: [...MCP_TOOLS.database.map((t) => qualifiedToolName('database', t)), qualifiedToolName('observability', 'query_metrics')],
+  metrics_analyst: MCP_TOOLS.observability.map((toolName) => qualifiedToolName('observability', toolName)),
+  deployment_analyst: [
+    ...MCP_TOOLS.deployment.map((toolName) => qualifiedToolName('deployment', toolName)),
+    ...MCP_TOOLS.github.map((toolName) => qualifiedToolName('github', toolName)),
+  ],
+  database_analyst: [...MCP_TOOLS.database.map((toolName) => qualifiedToolName('database', toolName)), qualifiedToolName('observability', 'query_metrics')],
 };
 
 export interface ToolEnvelope<T = unknown> {
@@ -37,70 +40,72 @@ export interface ToolEnvelope<T = unknown> {
   message?: string;
 }
 
-export function isAllowedHealthUrl(raw: string, allowedHosts: readonly string[]): boolean {
-  let u: URL;
+export function isAllowedHealthUrl(rawUrl: string, allowedHosts: readonly string[]): boolean {
+  let url: URL;
 
   try {
-    u = new URL(raw);
+    url = new URL(rawUrl);
   } catch {
     return false;
   }
 
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  if (u.username || u.password) return false;
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  if (url.username || url.password) return false;
 
-  return allowedHosts.map((h) => h.trim().toLowerCase()).includes(u.hostname.toLowerCase());
+  return allowedHosts.map((host) => host.trim().toLowerCase()).includes(url.hostname.toLowerCase());
 }
 
 export const healthAllowedHosts = (env: string | undefined) =>
   (env ?? 'localhost,127.0.0.1')
     .split(',')
-    .map((h) => h.trim())
+    .map((host) => host.trim())
     .filter(Boolean);
 
 export const integrationAllowedHosts = (env: string | undefined) =>
   (env ?? 'localhost,127.0.0.1,api.github.com,sentry.io,.sentry.io')
     .split(',')
-    .map((h) => h.trim().toLowerCase())
+    .map((host) => host.trim().toLowerCase())
     .filter(Boolean);
 
 export function isAllowedEgressHost(hostname: string, allowedHosts: readonly string[]): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const normalizedHost = hostname.toLowerCase().replace(/^\[|\]$/g, '');
 
-  return allowedHosts.some((entry) => (entry.startsWith('.') ? h.endsWith(entry) && h.length > entry.length : h === entry));
+  return allowedHosts.some((entry) =>
+    entry.startsWith('.') ? normalizedHost.endsWith(entry) && normalizedHost.length > entry.length : normalizedHost === entry,
+  );
 }
 
-export function isAllowedIntegrationUrl(raw: string, allowedHosts: readonly string[]): boolean {
-  let u: URL;
+export function isAllowedIntegrationUrl(rawUrl: string, allowedHosts: readonly string[]): boolean {
+  let url: URL;
 
   try {
-    u = new URL(raw);
+    url = new URL(rawUrl);
   } catch {
     return false;
   }
 
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  if (u.username || u.password) return false;
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  if (url.username || url.password) return false;
 
-  return isAllowedEgressHost(u.hostname, allowedHosts);
+  return isAllowedEgressHost(url.hostname, allowedHosts);
 }
 
 const PG_ALLOWED_PARAMS = new Set(['sslmode', 'application_name', 'connect_timeout', 'schema']);
 
-export function validatePostgresConnectionString(raw: string, allowedHosts: readonly string[]): { ok: true } | { ok: false; reason: string } {
-  let u: URL;
+export function validatePostgresConnectionString(connectionString: string, allowedHosts: readonly string[]): { ok: true } | { ok: false; reason: string } {
+  let url: URL;
 
   try {
-    u = new URL(raw);
+    url = new URL(connectionString);
   } catch {
     return { ok: false, reason: 'connection string inválida' };
   }
 
-  if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:') return { ok: false, reason: 'protocolo deve ser postgres(ql)://' };
-  if (!u.hostname || u.hostname.includes(',')) return { ok: false, reason: 'informe exatamente um host' };
-  if (!isAllowedEgressHost(u.hostname, allowedHosts)) return { ok: false, reason: `host ${u.hostname} fora de INTEGRATION_ALLOWED_HOSTS` };
-  for (const key of u.searchParams.keys()) if (!PG_ALLOWED_PARAMS.has(key)) return { ok: false, reason: `parâmetro não permitido: ${key}` };
-  const sslmode = u.searchParams.get('sslmode');
+  if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') return { ok: false, reason: 'protocolo deve ser postgres(ql)://' };
+  if (!url.hostname || url.hostname.includes(',')) return { ok: false, reason: 'informe exatamente um host' };
+  if (!isAllowedEgressHost(url.hostname, allowedHosts)) return { ok: false, reason: `host ${url.hostname} fora de INTEGRATION_ALLOWED_HOSTS` };
+  for (const key of url.searchParams.keys()) if (!PG_ALLOWED_PARAMS.has(key)) return { ok: false, reason: `parâmetro não permitido: ${key}` };
+  const sslmode = url.searchParams.get('sslmode');
 
   if (sslmode && !['disable', 'prefer', 'require', 'no-verify'].includes(sslmode)) return { ok: false, reason: 'sslmode não suportado' };
 

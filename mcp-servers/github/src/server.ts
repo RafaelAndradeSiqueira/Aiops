@@ -13,7 +13,7 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     const targetRepo = repo ?? env.GITHUB_REPO;
 
     if (!targetRepo) throw new NotConfiguredError('Repositório não configurado (GITHUB_REPO ausente)');
-    const allowed = env.GITHUB_ALLOWED_REPOS?.split(',').map((s) => s.trim());
+    const allowed = env.GITHUB_ALLOWED_REPOS?.split(',').map((allowedRepo) => allowedRepo.trim());
 
     if (allowed && !allowed.includes(targetRepo)) throw new Error(`Repositório ${targetRepo} fora do escopo desta organização`);
 
@@ -40,12 +40,12 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         provider: 'github',
         resource: `commits:${github.repo}`,
         sourceReference: `https://github.com/${github.repo}/commits`,
-        data: rows.map((r) => ({
-          sha: r.sha.slice(0, 12),
-          author: r.commit.author.name,
-          date: r.commit.author.date,
-          message: r.commit.message.split('\n')[0]?.slice(0, 200),
-          url: r.html_url,
+        data: rows.map((commit) => ({
+          sha: commit.sha.slice(0, 12),
+          author: commit.commit.author.name,
+          date: commit.commit.author.date,
+          message: commit.commit.message.split('\n')[0]?.slice(0, 200),
+          url: commit.html_url,
         })),
       };
     },
@@ -58,7 +58,7 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     input: { repo: repoArg, sha: z.string().regex(/^[0-9a-f]{7,40}$/i) },
     handler: async ({ repo, sha }) => {
       const github = githubConfig(repo);
-      const r = await fetchJson<{
+      const commit = await fetchJson<{
         sha: string;
         html_url: string;
         commit: { message: string };
@@ -69,12 +69,12 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
       return {
         provider: 'github',
         resource: `commit:${sha}`,
-        sourceReference: r.html_url,
+        sourceReference: commit.html_url,
         data: {
-          sha: r.sha,
-          message: r.commit.message.slice(0, 500),
-          stats: r.stats,
-          files: r.files.slice(0, 30).map((f) => ({ ...f, patch: f.patch?.slice(0, 800) })),
+          sha: commit.sha,
+          message: commit.commit.message.slice(0, 500),
+          stats: commit.stats,
+          files: commit.files.slice(0, 30).map((file) => ({ ...file, patch: file.patch?.slice(0, 800) })),
         },
       };
     },
@@ -87,10 +87,14 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     input: { repo: repoArg, number: z.number().int().min(1) },
     handler: async ({ repo, number }) => {
       const github = githubConfig(repo);
-      const pr = await fetchJson<{ title: string; html_url: string; state: string; merged_at: string | null; user: { login: string }; body: string | null }>(
-        `${api}/repos/${github.repo}/pulls/${number}`,
-        { headers: github.headers },
-      );
+      const pullRequest = await fetchJson<{
+        title: string;
+        html_url: string;
+        state: string;
+        merged_at: string | null;
+        user: { login: string };
+        body: string | null;
+      }>(`${api}/repos/${github.repo}/pulls/${number}`, { headers: github.headers });
       const files = await fetchJson<Array<{ filename: string; additions: number; deletions: number }>>(
         `${api}/repos/${github.repo}/pulls/${number}/files?per_page=50`,
         { headers: github.headers },
@@ -99,8 +103,15 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
       return {
         provider: 'github',
         resource: `pr:${number}`,
-        sourceReference: pr.html_url,
-        data: { title: pr.title, state: pr.state, mergedAt: pr.merged_at, author: pr.user.login, body: pr.body?.slice(0, 1500) ?? null, files },
+        sourceReference: pullRequest.html_url,
+        data: {
+          title: pullRequest.title,
+          state: pullRequest.state,
+          mergedAt: pullRequest.merged_at,
+          author: pullRequest.user.login,
+          body: pullRequest.body?.slice(0, 1500) ?? null,
+          files,
+        },
       };
     },
   });
@@ -112,11 +123,11 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     input: { repo: repoArg, environment: z.string().max(50).optional(), limit: z.number().int().min(1).max(30).default(10) },
     handler: async ({ repo, environment, limit }) => {
       const github = githubConfig(repo);
-      const q = new URLSearchParams({ per_page: String(limit) });
+      const searchParams = new URLSearchParams({ per_page: String(limit) });
 
-      if (environment) q.set('environment', environment);
+      if (environment) searchParams.set('environment', environment);
       const rows = await fetchJson<Array<{ id: number; sha: string; ref: string; environment: string; created_at: string; creator: { login: string } | null }>>(
-        `${api}/repos/${github.repo}/deployments?${q}`,
+        `${api}/repos/${github.repo}/deployments?${searchParams}`,
         { headers: github.headers },
       );
 
@@ -124,13 +135,13 @@ export function createGithubServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         provider: 'github',
         resource: `deployments:${github.repo}`,
         sourceReference: `https://github.com/${github.repo}/deployments`,
-        data: rows.map((d) => ({
-          id: d.id,
-          sha: d.sha.slice(0, 12),
-          ref: d.ref,
-          environment: d.environment,
-          createdAt: d.created_at,
-          creator: d.creator?.login ?? null,
+        data: rows.map((deployment) => ({
+          id: deployment.id,
+          sha: deployment.sha.slice(0, 12),
+          ref: deployment.ref,
+          environment: deployment.environment,
+          createdAt: deployment.created_at,
+          creator: deployment.creator?.login ?? null,
         })),
       };
     },

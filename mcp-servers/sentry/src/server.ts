@@ -29,24 +29,24 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
     },
     handler: async ({ query, statsPeriod, limit }) => {
       const sentry = sentryConfig();
-      const q = new URLSearchParams({ query, statsPeriod, limit: String(limit) });
+      const searchParams = new URLSearchParams({ query, statsPeriod, limit: String(limit) });
       const rows = await fetchJson<
         Array<{ id: string; title: string; culprit: string; count: string; firstSeen: string; lastSeen: string; level: string; permalink: string }>
-      >(`${sentry.base}/api/0/projects/${sentry.org}/${sentry.project}/issues/?${q}`, { headers: sentry.headers });
+      >(`${sentry.base}/api/0/projects/${sentry.org}/${sentry.project}/issues/?${searchParams}`, { headers: sentry.headers });
 
       return {
         provider: 'sentry',
         resource: `issues:${sentry.project}`,
         sourceReference: `${sentry.base}/organizations/${sentry.org}/issues/?project=${sentry.project}`,
-        data: rows.map((r) => ({
-          id: r.id,
-          title: r.title,
-          culprit: r.culprit,
-          count: Number(r.count),
-          firstSeen: r.firstSeen,
-          lastSeen: r.lastSeen,
-          level: r.level,
-          url: r.permalink,
+        data: rows.map((issue) => ({
+          id: issue.id,
+          title: issue.title,
+          culprit: issue.culprit,
+          count: Number(issue.count),
+          firstSeen: issue.firstSeen,
+          lastSeen: issue.lastSeen,
+          level: issue.level,
+          url: issue.permalink,
         })),
       };
     },
@@ -68,7 +68,7 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
           data: { values?: Array<{ type: string; value: string; stacktrace?: { frames: Array<{ filename: string; function: string; lineNo: number }> } }> };
         }>;
       }>(`${sentry.base}/api/0/organizations/${sentry.org}/issues/${id}/events/latest/`, { headers: sentry.headers });
-      const exception = latest.entries.find((e) => e.type === 'exception')?.data.values?.[0];
+      const exception = latest.entries.find((entry) => entry.type === 'exception')?.data.values?.[0];
 
       return {
         provider: 'sentry',
@@ -100,7 +100,9 @@ export function createSentryServer(env: NodeJS.ProcessEnv = process.env, fetchJs
         provider: 'sentry',
         resource: `issue-events:${id}`,
         sourceReference: `${sentry.base}/organizations/${sentry.org}/issues/${id}/events/`,
-        data: rows.slice(0, limit).map((e) => ({ id: e.eventID, at: e.dateCreated, message: e.message?.slice(0, 300), tags: e.tags?.slice(0, 10) })),
+        data: rows
+          .slice(0, limit)
+          .map((event) => ({ id: event.eventID, at: event.dateCreated, message: event.message?.slice(0, 300), tags: event.tags?.slice(0, 10) })),
       };
     },
   });

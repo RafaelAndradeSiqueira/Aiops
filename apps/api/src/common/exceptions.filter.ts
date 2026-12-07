@@ -13,8 +13,8 @@ const PRISMA_ERRORS: Record<string, [number, string]> = {
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
-    const res = host.switchToHttp().getResponse<Response>();
-    const req = host.switchToHttp().getRequest<Request>();
+    const response = host.switchToHttp().getResponse<Response>();
+    const request = host.switchToHttp().getRequest<Request>();
     let status: number = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | string[] = 'Erro interno';
 
@@ -29,9 +29,9 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     if (status >= 500)
       logger.error(
-        { err: exception instanceof Error ? { message: scrubSecrets(exception.message), stack: exception.stack } : exception, path: req.path },
+        { err: exception instanceof Error ? { message: scrubSecrets(exception.message), stack: exception.stack } : exception, path: request.path },
         'Erro não tratado',
       );
-    res.status(status).json({ statusCode: status, message, path: req.path, timestamp: new Date().toISOString() });
+    response.status(status).json({ statusCode: status, message, path: request.path, timestamp: new Date().toISOString() });
   }
 }

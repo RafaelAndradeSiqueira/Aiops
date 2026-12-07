@@ -28,7 +28,7 @@ export class ShopService {
   private cpuTimer: NodeJS.Timeout | null = null;
 
   constructor(
-    private readonly db: Database,
+    private readonly database: Database,
     private readonly flags: ScenarioState,
     private readonly deployments: Deployments,
   ) {}
@@ -38,9 +38,9 @@ export class ShopService {
 
     if (on && !this.cpuTimer) {
       this.cpuTimer = setInterval(() => {
-        const started = Date.now();
+        const startedAt = Date.now();
 
-        while (Date.now() - started < 350) pbkdf2Sync('thumbnail', 'salt', 20_000, 64, 'sha512');
+        while (Date.now() - startedAt < 350) pbkdf2Sync('thumbnail', 'salt', 20_000, 64, 'sha512');
       }, 400);
       logger.info({ component: 'thumbnail-worker' }, 'Thumbnail worker iniciado em modo síncrono');
     } else if (!on && this.cpuTimer) {
@@ -52,14 +52,14 @@ export class ShopService {
 
   async checkout(customerId: number) {
     const skus = this.flags.isOn('http-500') ? ['SKU-2', 'SKU-13'] : ['SKU-2', 'SKU-7'];
-    const { rows } = await this.db.query<Product>('products_by_sku', 'SELECT * FROM lab_products WHERE sku = ANY($1)', [skus]);
-    const total = rows.reduce((sum, p) => sum + this.priceOf(p), 0);
+    const { rows } = await this.database.query<Product>('products_by_sku', 'SELECT * FROM lab_products WHERE sku = ANY($1)', [skus]);
+    const total = rows.reduce((sum, product) => sum + this.priceOf(product), 0);
 
     return { customerId, items: rows.length, total };
   }
 
-  private priceOf(p: Product): number {
-    const price = (p.price === null ? undefined : { value: Number(p.price) }) as { value: number } | undefined;
+  private priceOf(product: Product): number {
+    const price = (product.price === null ? undefined : { value: Number(product.price) }) as { value: number } | undefined;
 
     return (price as { value: number }).value;
   }
@@ -67,7 +67,7 @@ export class ShopService {
   async listOrders(customerId: number, search?: string) {
     if (this.flags.isOn('slow-query')) {
       const term = search ?? 'a1';
-      const { rows } = await this.db.query(
+      const { rows } = await this.database.query(
         'orders_search',
         `SELECT o.id, o.status, o.amount, o.created_at
            FROM lab_orders o
@@ -80,7 +80,7 @@ export class ShopService {
       return rows;
     }
 
-    const { rows } = await this.db.query(
+    const { rows } = await this.database.query(
       'orders_by_customer',
       'SELECT id, status, amount, created_at FROM lab_orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 20',
       [customerId],
@@ -90,7 +90,7 @@ export class ShopService {
   }
 
   async exportOrders() {
-    const client = await this.db.connect();
+    const client = await this.database.connect();
     const { rows } = await client.query('SELECT count(*)::int AS n FROM lab_orders WHERE status = $1', ['paid']);
 
     if (this.flags.isOn('connection-pool')) {
@@ -103,7 +103,7 @@ export class ShopService {
   }
 
   destroyLeakedConnections(): number {
-    const n = this.leaked.length;
+    const leakedCount = this.leaked.length;
 
     for (const client of this.leaked) {
       try {
@@ -113,7 +113,7 @@ export class ShopService {
 
     this.leaked = [];
 
-    return n;
+    return leakedCount;
   }
 
   async catalog() {
@@ -134,7 +134,7 @@ export class ShopService {
     cacheRequests.inc({ result: 'miss' });
     const since = this.flags.enabledSince('latency-degradation');
     const rowsToScan = bypassCache && since ? Math.min(20_000 + (Date.now() - since.getTime()) * 40, 300_000) : 20_000;
-    const { rows } = await this.db.query(
+    const { rows } = await this.database.query(
       'catalog_aggregate',
       `SELECT status, count(*)::int AS orders, sum(amount)::float AS revenue
          FROM (SELECT status, amount FROM lab_orders ORDER BY id DESC LIMIT $1) t
@@ -149,23 +149,23 @@ export class ShopService {
   }
 
   async shippingQuote(carrierBaseUrl: string) {
-    const started = process.hrtime.bigint();
+    const startedAt = process.hrtime.bigint();
     const ctrl = new AbortController();
     const timeout = setTimeout(() => ctrl.abort(), 3000);
 
     try {
-      const res = await fetch(`${carrierBaseUrl}/deps/carrier-api/quote`, { signal: ctrl.signal });
-      const body = (await res.json()) as { price: number };
+      const response = await fetch(`${carrierBaseUrl}/deps/carrier-api/quote`, { signal: ctrl.signal });
+      const body = (await response.json()) as { price: number };
 
-      dependencyDuration.observe({ dependency: 'carrier-api', outcome: 'success' }, elapsed(started));
+      dependencyDuration.observe({ dependency: 'carrier-api', outcome: 'success' }, elapsed(startedAt));
 
       return { carrier: 'carrier-api', price: body.price };
-    } catch (err) {
-      const aborted = (err as Error).name === 'AbortError';
+    } catch (quoteError) {
+      const aborted = (quoteError as Error).name === 'AbortError';
 
-      dependencyDuration.observe({ dependency: 'carrier-api', outcome: aborted ? 'timeout' : 'error' }, elapsed(started));
+      dependencyDuration.observe({ dependency: 'carrier-api', outcome: aborted ? 'timeout' : 'error' }, elapsed(startedAt));
       if (aborted) throw new HttpError(504, 'Carrier API timeout after 3000ms');
-      throw err;
+      throw quoteError;
     } finally {
       clearTimeout(timeout);
     }
@@ -174,7 +174,7 @@ export class ShopService {
   async carrierApi(): Promise<{ price: number }> {
     const delay = this.flags.isOn('dependency-timeout') ? 8000 : 40 + Math.random() * 60;
 
-    await new Promise((r) => setTimeout(r, delay));
+    await new Promise((resolve) => setTimeout(resolve, delay));
 
     return { price: 19.9 };
   }
@@ -192,7 +192,7 @@ export class ShopService {
   }
 
   private async runTransfer(direction: 'forward' | 'backward') {
-    const client = await this.db.connect();
+    const client = await this.database.connect();
     const [first, second] = direction === 'forward' ? [1, 2] : [2, 1];
     const ordered = !this.flags.isOn('deadlock');
     const ids = ordered ? [1, 2] : [first, second];
@@ -200,14 +200,14 @@ export class ShopService {
     try {
       await client.query('BEGIN');
       await client.query('UPDATE lab_inventory SET quantity = quantity - 1 WHERE id = $1', [ids[0]]);
-      if (!ordered) await new Promise((r) => setTimeout(r, 150));
+      if (!ordered) await new Promise((resolve) => setTimeout(resolve, 150));
       await client.query('UPDATE lab_inventory SET quantity = quantity + 1 WHERE id = $1', [ids[1]]);
       await client.query('COMMIT');
 
       return { transferred: true };
-    } catch (err) {
+    } catch (orderError) {
       await client.query('ROLLBACK').catch(() => undefined);
-      throw err;
+      throw orderError;
     } finally {
       client.release();
     }

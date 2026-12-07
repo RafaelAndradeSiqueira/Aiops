@@ -36,8 +36,8 @@ export interface CallContext {
 export interface LlmClient {
   readonly mode: 'openrouter' | 'rule-based' | 'scripted';
   readonly model: string;
-  chat(messages: ChatMessage[], tools: ToolSpec[], ctx: CallContext): Promise<{ message: ChatMessage; usage: Usage }>;
-  structured<S extends z.ZodType>(messages: ChatMessage[], schema: S, name: string, ctx: CallContext): Promise<{ value: z.infer<S>; usage: Usage }>;
+  chat(messages: ChatMessage[], tools: ToolSpec[], callContext: CallContext): Promise<{ message: ChatMessage; usage: Usage }>;
+  structured<S extends z.ZodType>(messages: ChatMessage[], schema: S, name: string, callContext: CallContext): Promise<{ value: z.infer<S>; usage: Usage }>;
 }
 
 export class BudgetExceededError extends Error {
@@ -60,11 +60,11 @@ export class Budget {
   }
 
   get costUsd(): number | null {
-    const { pricePerMTokIn: pi, pricePerMTokOut: po } = this.limits;
+    const { pricePerMTokIn: inputPrice, pricePerMTokOut: outputPrice } = this.limits;
 
-    if (pi === undefined || po === undefined) return null;
+    if (inputPrice === undefined || outputPrice === undefined) return null;
 
-    return (this.inputTokens * pi + this.outputTokens * po) / 1_000_000;
+    return (this.inputTokens * inputPrice + this.outputTokens * outputPrice) / 1_000_000;
   }
 
   beforeCall() {
@@ -73,9 +73,9 @@ export class Budget {
     this.llmCalls += 1;
   }
 
-  record(u: Usage) {
-    this.inputTokens += u.inputTokens;
-    this.outputTokens += u.outputTokens;
+  record(usage: Usage) {
+    this.inputTokens += usage.inputTokens;
+    this.outputTokens += usage.outputTokens;
   }
 
   snapshot() {
@@ -83,32 +83,32 @@ export class Budget {
   }
 }
 
-export function withBudget(client: LlmClient, budget: Budget): LlmClient {
+export function withBudget(innerClient: LlmClient, budget: Budget): LlmClient {
   return {
-    mode: client.mode,
-    model: client.model,
-    async chat(messages, tools, ctx) {
+    mode: innerClient.mode,
+    model: innerClient.model,
+    async chat(messages, tools, callContext) {
       budget.beforeCall();
-      const r = await client.chat(messages, tools, ctx);
+      const response = await innerClient.chat(messages, tools, callContext);
 
-      budget.record(r.usage);
+      budget.record(response.usage);
 
-      return r;
+      return response;
     },
-    async structured(messages, schema, name, ctx) {
+    async structured(messages, schema, name, callContext) {
       budget.beforeCall();
 
       try {
-        const r = await client.structured(messages, schema, name, ctx);
+        const response = await innerClient.structured(messages, schema, name, callContext);
 
-        budget.record(r.usage);
+        budget.record(response.usage);
 
-        return r;
-      } catch (err) {
-        const usage = (err as { usage?: Usage }).usage;
+        return response;
+      } catch (structuredError) {
+        const usage = (structuredError as { usage?: Usage }).usage;
 
         if (usage) budget.record(usage);
-        throw err;
+        throw structuredError;
       }
     },
   };

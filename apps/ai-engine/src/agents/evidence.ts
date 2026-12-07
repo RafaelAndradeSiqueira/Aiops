@@ -6,10 +6,10 @@ export class EvidenceRegistry {
   private items = new Map<string, EvidenceRecord>();
 
   constructor(initial: EvidenceRecord[] = []) {
-    for (const e of initial) this.items.set(e.id, e);
+    for (const record of initial) this.items.set(record.id, record);
   }
 
-  register(agent: string, tool: string, envelope: ToolEnvelope, integrationIds: Record<string, string | undefined>): EvidenceRecord {
+  register(agent: string, tool: string, toolEnvelope: ToolEnvelope, integrationIds: Record<string, string | undefined>): EvidenceRecord {
     const id = `ev_${randomBytes(4).toString('hex')}`;
     const now = new Date().toISOString();
     const server = tool.split('__')[0] ?? '';
@@ -17,16 +17,16 @@ export class EvidenceRegistry {
       id,
       agent,
       tool,
-      provider: envelope.provider,
+      provider: toolEnvelope.provider,
       integrationId: integrationIds[server] ?? null,
-      resource: envelope.resource,
-      type: envelope.status === 'ok' ? (tool.split('__')[1] ?? tool) : `integration_${envelope.status}`,
-      status: envelope.status,
-      timestamp: extractTimestamp(envelope.data) ?? now,
-      content: envelope.status === 'ok' ? envelope.data : { message: envelope.message ?? null },
-      sourceReference: envelope.sourceReference,
+      resource: toolEnvelope.resource,
+      type: toolEnvelope.status === 'ok' ? (tool.split('__')[1] ?? tool) : `integration_${toolEnvelope.status}`,
+      status: toolEnvelope.status,
+      timestamp: extractTimestamp(toolEnvelope.data) ?? now,
+      content: toolEnvelope.status === 'ok' ? toolEnvelope.data : { message: toolEnvelope.message ?? null },
+      sourceReference: toolEnvelope.sourceReference,
       collectedAt: now,
-      hash: hashCanonical({ provider: envelope.provider, resource: envelope.resource, data: envelope.data }),
+      hash: hashCanonical({ provider: toolEnvelope.provider, resource: toolEnvelope.resource, data: toolEnvelope.data }),
     };
 
     this.items.set(id, record);
@@ -34,8 +34,8 @@ export class EvidenceRegistry {
     return record;
   }
 
-  add(e: EvidenceRecord) {
-    this.items.set(e.id, e);
+  add(record: EvidenceRecord) {
+    this.items.set(record.id, record);
   }
 
   get(id: string) {
@@ -57,20 +57,20 @@ export class EvidenceRegistry {
 
 function extractTimestamp(data: unknown): string | undefined {
   if (!data || typeof data !== 'object') return undefined;
-  const d = data as Record<string, unknown>;
-  const w = d.window as { end?: string } | undefined;
+  const payload = data as Record<string, unknown>;
+  const window = payload.window as { end?: string } | undefined;
 
-  if (w?.end) return w.end;
-  if (typeof d.sampledAt === 'string') return d.sampledAt;
+  if (window?.end) return window.end;
+  if (typeof payload.sampledAt === 'string') return payload.sampledAt;
 
   return undefined;
 }
 
-export function formatEvidenceForLlm(e: EvidenceRecord, maxChars = 9000): string {
-  let body = JSON.stringify(e.content);
+export function formatEvidenceForLlm(evidence: EvidenceRecord, maxChars = 9000): string {
+  let body = JSON.stringify(evidence.content);
 
   if (body.length > maxChars) body = `${body.slice(0, maxChars)}…[truncado]`;
   body = body.replace(/<\/?untrusted_data>/gi, '[tag removida]');
 
-  return `evidenceId: ${e.id}\nstatus: ${e.status}\nprovider: ${e.provider}\nresource: ${e.resource}\n<untrusted_data>\n${body}\n</untrusted_data>`;
+  return `evidenceId: ${evidence.id}\nstatus: ${evidence.status}\nprovider: ${evidence.provider}\nresource: ${evidence.resource}\n<untrusted_data>\n${body}\n</untrusted_data>`;
 }

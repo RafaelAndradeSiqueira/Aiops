@@ -35,16 +35,16 @@ export async function indexResolvedIncident(
 
   if (!incident) return { indexed: false, reason: 'incidente não encontrado' };
   if (incident.status !== 'RESOLVED') return { indexed: false, reason: 'incidente não resolvido' };
-  const inv = incident.investigations[0];
-  const plan = inv?.recoveryPlans[0];
-  const diagnosis = inv?.diagnosis as { title?: string; explanation?: string; conclusive?: boolean } | null;
+  const investigation = incident.investigations[0];
+  const plan = investigation?.recoveryPlans[0];
+  const diagnosis = investigation?.diagnosis as { title?: string; explanation?: string; conclusive?: boolean } | null;
   const result = plan?.executionResult as { verification?: { passed?: boolean } } | null;
 
-  if (!inv || !plan || !diagnosis?.conclusive || !result?.verification?.passed)
+  if (!investigation || !plan || !diagnosis?.conclusive || !result?.verification?.passed)
     return { indexed: false, reason: 'causa raiz não confirmada por recuperação verificada' };
 
-  const groups = ((inv.evidences[0]?.content as { groups?: Array<{ sampleMessage: string; count: number }> } | undefined)?.groups ?? []).slice(0, 5);
-  const errors = groups.map((g) => `${g.sampleMessage} (${g.count}x)`).join('; ') || 'sem erros agregados';
+  const groups = ((investigation.evidences[0]?.content as { groups?: Array<{ sampleMessage: string; count: number }> } | undefined)?.groups ?? []).slice(0, 5);
+  const errors = groups.map((group) => `${group.sampleMessage} (${group.count}x)`).join('; ') || 'sem erros agregados';
   const fields = {
     serviceName: incident.service.name,
     environment: incident.environment,
@@ -85,6 +85,6 @@ export async function recallSimilarIncidents(
   const rows = await findSimilarIncidents(prisma, organizationId, vector, { limit: 3, excludeIncidentId: incident.id, embeddingModel: embeddings.model });
 
   return rows
-    .filter((r) => r.similarity >= 0.15)
-    .map((r) => ({ symptoms: r.symptoms, rootCause: r.rootCause, resolution: r.resolution, similarity: Number(r.similarity) }));
+    .filter((match) => match.similarity >= 0.15)
+    .map((match) => ({ symptoms: match.symptoms, rootCause: match.rootCause, resolution: match.resolution, similarity: Number(match.similarity) }));
 }

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Budget, LlmClient } from '../../llm/types.js';
 import type { McpHub } from '../../mcp/hub.js';
 import type { Diagnosis, EngineRepository, EvidenceRecord, RankedHypothesis } from '../../persistence/ports.js';
-import type { IncidentContext } from '../../prompts/v1/shared.js';
+import type { IncidentContext } from '../../prompts/shared.js';
 
 export interface InvestigationTask {
   agent: InvestigatorAgentName;
@@ -19,7 +19,7 @@ export interface PlanRef {
   environment: string;
 }
 
-const concat = <T>(a: T[], b: T[]) => a.concat(b);
+const concat = <T>(current: T[], update: T[]) => current.concat(update);
 
 export const InvestigationStateSchema = z.object({
   investigationId: z.string(),

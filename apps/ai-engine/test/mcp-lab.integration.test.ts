@@ -49,9 +49,9 @@ describe('MCP servers contra o laboratório real', () => {
       expect(envelope.message, promql).toMatch(/seletor|escopo/);
     }
 
-    const ok = await hub.call('observability__query_metrics', { promql: 'up{job="demo-api"}' });
+    const upQuery = await hub.call('observability__query_metrics', { promql: 'up{job="demo-api"}' });
 
-    expect(ok.envelope.status).toBe('ok');
+    expect(upQuery.envelope.status).toBe('ok');
   });
 
   it('observability: compare_metric_windows e availability', async () => {
@@ -62,21 +62,21 @@ describe('MCP servers contra o laboratório real', () => {
     });
 
     expect(cmp.envelope.status).toBe('ok');
-    const av = await hub.call('observability__get_service_availability', { service: 'demo-api', windowMinutes: 5 });
+    const availability = await hub.call('observability__get_service_availability', { service: 'demo-api', windowMinutes: 5 });
 
-    expect(av.envelope.status).toBe('ok');
+    expect(availability.envelope.status).toBe('ok');
   });
 
   it('logs: busca, contexto e agregação de erros no Loki', async () => {
-    const s = await hub.call('logs__search_logs', { service: 'demo-api', minutesAgo: 60, limit: 5 });
+    const searchResult = await hub.call('logs__search_logs', { service: 'demo-api', minutesAgo: 60, limit: 5 });
 
-    expect(s.envelope.status).toBe('ok');
-    const lines = (s.envelope.data as { lines: Array<{ timestamp: string }> }).lines;
+    expect(searchResult.envelope.status).toBe('ok');
+    const lines = (searchResult.envelope.data as { lines: Array<{ timestamp: string }> }).lines;
 
     expect(lines.length).toBeGreaterThan(0);
-    const ctx = await hub.call('logs__get_log_context', { service: 'demo-api', timestamp: lines[0]!.timestamp, beforeSeconds: 30, afterSeconds: 5 });
+    const logContext = await hub.call('logs__get_log_context', { service: 'demo-api', timestamp: lines[0]!.timestamp, beforeSeconds: 30, afterSeconds: 5 });
 
-    expect(ctx.envelope.status).toBe('ok');
+    expect(logContext.envelope.status).toBe('ok');
     const agg = await hub.call('logs__aggregate_errors', { service: 'demo-api', windowMinutes: 120 });
 
     expect(agg.envelope.status).toBe('ok');
@@ -91,24 +91,24 @@ describe('MCP servers contra o laboratório real', () => {
   });
 
   it('deployment: histórico, detalhes e comparação', async () => {
-    const h = await hub.call('deployment__get_deployment_history', { limit: 5 });
+    const history = await hub.call('deployment__get_deployment_history', { limit: 5 });
 
-    expect(h.envelope.status).toBe('ok');
-    const d = await hub.call('deployment__get_deployment_details', { version: 'v1.3.2' });
+    expect(history.envelope.status).toBe('ok');
+    const details = await hub.call('deployment__get_deployment_details', { version: 'v1.3.2' });
 
-    expect(d.envelope.status).toBe('ok');
-    const c = await hub.call('deployment__compare_deployments', { fromVersion: 'v1.3.0', toVersion: 'v1.3.2' });
+    expect(details.envelope.status).toBe('ok');
+    const comparison = await hub.call('deployment__compare_deployments', { fromVersion: 'v1.3.0', toVersion: 'v1.3.2' });
 
-    expect(c.envelope.status).toBe('ok');
+    expect(comparison.envelope.status).toBe('ok');
   });
 
   it('github e sentry sem credenciais retornam not_configured (não simulam dados)', async () => {
-    const g = await hub.call('github__get_recent_commits', {});
+    const commits = await hub.call('github__get_recent_commits', {});
 
-    expect(g.envelope.status).toBe('not_configured');
-    const s = await hub.call('sentry__search_issues', {});
+    expect(commits.envelope.status).toBe('not_configured');
+    const issues = await hub.call('sentry__search_issues', {});
 
-    expect(s.envelope.status).toBe('not_configured');
+    expect(issues.envelope.status).toBe('not_configured');
   });
 
   it('valida argumentos com Zod', async () => {

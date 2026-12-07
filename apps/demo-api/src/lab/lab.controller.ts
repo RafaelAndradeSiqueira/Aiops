@@ -9,16 +9,17 @@ function assertAdmin(token: string | undefined) {
   const expected = process.env.LAB_ADMIN_TOKEN;
 
   if (!expected) throw new UnauthorizedException('LAB_ADMIN_TOKEN não configurado no laboratório');
-  const a = Buffer.from(token ?? '');
-  const b = Buffer.from(expected);
+  const receivedToken = Buffer.from(token ?? '');
+  const expectedToken = Buffer.from(expected);
 
-  if (a.length !== b.length || !timingSafeEqual(a, b)) throw new UnauthorizedException('Token administrativo inválido');
+  if (receivedToken.length !== expectedToken.length || !timingSafeEqual(receivedToken, expectedToken))
+    throw new UnauthorizedException('Token administrativo inválido');
 }
 
 @Controller()
 export class LabController {
   constructor(
-    @Inject(Database) private readonly db: Database,
+    @Inject(Database) private readonly labDatabase: Database,
     @Inject('ADMIN_DB') private readonly adminDb: Database,
     @Inject(ScenarioState) private readonly flags: ScenarioState,
     @Inject(Deployments) private readonly deployments: Deployments,
@@ -30,12 +31,12 @@ export class LabController {
     let database = 'ok';
 
     try {
-      await this.db.query('health', 'SELECT 1');
+      await this.labDatabase.query('health', 'SELECT 1');
     } catch {
       database = 'error';
     }
 
-    const pool = this.db.stats();
+    const pool = this.labDatabase.stats();
     const status = database === 'ok' && pool.waiting < pool.max ? 'ok' : 'degraded';
 
     return { status, version: this.deployments.version, database, pool };
@@ -48,11 +49,11 @@ export class LabController {
 
   @Get('lab/deployments/:version')
   async getDeployment(@Param('version') version: string) {
-    const d = await this.deployments.get(version);
+    const deployment = await this.deployments.get(version);
 
-    if (!d) throw new NotFoundException(`Deployment ${version} não encontrado`);
+    if (!deployment) throw new NotFoundException(`Deployment ${version} não encontrado`);
 
-    return d;
+    return deployment;
   }
 
   @Get('lab/scenarios')
@@ -107,8 +108,8 @@ export class LabController {
       if (from === BAD_VERSION.version) await this.flags.set('bad-deployment', false, 'recovery');
 
       return { from, to: target.version };
-    } catch (err) {
-      throw new BadRequestException((err as Error).message);
+    } catch (rollbackError) {
+      throw new BadRequestException((rollbackError as Error).message);
     }
   }
 
@@ -116,7 +117,7 @@ export class LabController {
   async resetPool(@Headers('x-lab-admin-token') token?: string) {
     assertAdmin(token);
     const released = this.shop.destroyLeakedConnections();
-    const result = await this.db.resetPool();
+    const result = await this.labDatabase.resetPool();
 
     return { ...result, leakedConnectionsDiscarded: released };
   }
@@ -139,6 +140,6 @@ export class LabController {
       [min],
     );
 
-    return { cancelled: rows.filter((r) => r.cancelled).map((r) => r.pid) };
+    return { cancelled: rows.filter((query) => query.cancelled).map((query) => query.pid) };
   }
 }

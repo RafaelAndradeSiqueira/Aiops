@@ -1,3 +1,4 @@
+import { decryptJson, type PrismaClient } from '@aiops/database';
 import type { McpServerLaunch } from './hub.js';
 
 export interface ResolvedIntegration {
@@ -7,49 +8,49 @@ export interface ResolvedIntegration {
   secrets: Record<string, string>;
 }
 
-const str = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : undefined);
+const nonEmptyString = (value: unknown) => (typeof value === 'string' && value.length > 0 ? value : undefined);
 
 export function buildReadServers(integrations: ResolvedIntegration[], allowedServices: string[]): McpServerLaunch[] {
-  const by = (p: ResolvedIntegration['provider']) => integrations.find((i) => i.provider === p);
+  const findIntegration = (provider: ResolvedIntegration['provider']) => integrations.find((integration) => integration.provider === provider);
   const allowed = allowedServices.join(',');
   const env = (pairs: Record<string, string | undefined>) =>
-    Object.fromEntries(Object.entries(pairs).filter(([, v]) => v !== undefined)) as Record<string, string>;
+    Object.fromEntries(Object.entries(pairs).filter(([, value]) => value !== undefined)) as Record<string, string>;
 
-  const prom = by('PROMETHEUS');
-  const loki = by('LOKI');
-  const gh = by('GITHUB');
-  const sentry = by('SENTRY');
-  const pgInt = by('POSTGRES');
-  const deploy = by('LAB_DEPLOYMENTS');
+  const prom = findIntegration('PROMETHEUS');
+  const loki = findIntegration('LOKI');
+  const github = findIntegration('GITHUB');
+  const sentry = findIntegration('SENTRY');
+  const pgInt = findIntegration('POSTGRES');
+  const deploy = findIntegration('LAB_DEPLOYMENTS');
 
   return [
-    { name: 'observability', env: env({ PROMETHEUS_URL: str(prom?.config.url), PROMETHEUS_TOKEN: prom?.secrets.token, ALLOWED_SERVICES: allowed }) },
-    { name: 'logs', env: env({ LOKI_URL: str(loki?.config.url), LOKI_TENANT: str(loki?.config.tenant), ALLOWED_SERVICES: allowed }) },
+    { name: 'observability', env: env({ PROMETHEUS_URL: nonEmptyString(prom?.config.url), PROMETHEUS_TOKEN: prom?.secrets.token, ALLOWED_SERVICES: allowed }) },
+    { name: 'logs', env: env({ LOKI_URL: nonEmptyString(loki?.config.url), LOKI_TENANT: nonEmptyString(loki?.config.tenant), ALLOWED_SERVICES: allowed }) },
     {
       name: 'github',
       env: env({
-        GITHUB_TOKEN: gh?.secrets.token,
-        GITHUB_REPO: str(gh?.config.repo),
-        GITHUB_ALLOWED_REPOS: str(gh?.config.repo),
-        GITHUB_API_URL: str(gh?.config.apiUrl),
+        GITHUB_TOKEN: github?.secrets.token,
+        GITHUB_REPO: nonEmptyString(github?.config.repo),
+        GITHUB_ALLOWED_REPOS: nonEmptyString(github?.config.repo),
+        GITHUB_API_URL: nonEmptyString(github?.config.apiUrl),
       }),
     },
     {
       name: 'sentry',
       env: env({
         SENTRY_AUTH_TOKEN: sentry?.secrets.token,
-        SENTRY_ORG: str(sentry?.config.org),
-        SENTRY_PROJECT: str(sentry?.config.project),
-        SENTRY_BASE_URL: str(sentry?.config.baseUrl),
+        SENTRY_ORG: nonEmptyString(sentry?.config.org),
+        SENTRY_PROJECT: nonEmptyString(sentry?.config.project),
+        SENTRY_BASE_URL: nonEmptyString(sentry?.config.baseUrl),
       }),
     },
     { name: 'database', env: env({ DATABASE_READONLY_URL: pgInt?.secrets.connectionString }) },
-    { name: 'deployment', env: env({ DEPLOYMENTS_URL: str(deploy?.config.url) }) },
+    { name: 'deployment', env: env({ DEPLOYMENTS_URL: nonEmptyString(deploy?.config.url) }) },
   ];
 }
 
 export function integrationIdsByServer(integrations: ResolvedIntegration[]): Record<string, string | undefined> {
-  const idOf = (p: ResolvedIntegration['provider']) => integrations.find((i) => i.provider === p)?.id;
+  const idOf = (provider: ResolvedIntegration['provider']) => integrations.find((integration) => integration.provider === provider)?.id;
 
   return {
     observability: idOf('PROMETHEUS'),
@@ -62,11 +63,22 @@ export function integrationIdsByServer(integrations: ResolvedIntegration[]): Rec
 }
 
 export function buildRecoveryServer(integrations: ResolvedIntegration[]): McpServerLaunch {
-  const rec = integrations.find((i) => i.provider === 'LAB_RECOVERY');
-  const e: Record<string, string> = { RECOVERY_EXECUTION_ENABLED: 'true' };
+  const recoveryIntegration = integrations.find((integration) => integration.provider === 'LAB_RECOVERY');
+  const serverEnv: Record<string, string> = { RECOVERY_EXECUTION_ENABLED: 'true' };
 
-  if (str(rec?.config.url)) e.LAB_RECOVERY_URL = rec!.config.url as string;
-  if (rec?.secrets.adminToken) e.LAB_ADMIN_TOKEN = rec.secrets.adminToken;
+  if (nonEmptyString(recoveryIntegration?.config.url)) serverEnv.LAB_RECOVERY_URL = recoveryIntegration!.config.url as string;
+  if (recoveryIntegration?.secrets.adminToken) serverEnv.LAB_ADMIN_TOKEN = recoveryIntegration.secrets.adminToken;
 
-  return { name: 'recovery', env: e };
+  return { name: 'recovery', env: serverEnv };
+}
+
+export async function loadIntegrations(prisma: PrismaClient, organizationId: string, encryptionKey: string): Promise<ResolvedIntegration[]> {
+  const rows = await prisma.integration.findMany({ where: { organizationId } });
+
+  return rows.map((row) => ({
+    id: row.id,
+    provider: row.provider,
+    config: (row.config ?? {}) as Record<string, unknown>,
+    secrets: decryptJson(row.secretsEncrypted, encryptionKey),
+  }));
 }

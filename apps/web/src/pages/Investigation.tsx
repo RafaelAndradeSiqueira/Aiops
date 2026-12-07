@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api, eventsUrl } from '../api.js';
 import type { Role } from '@aiops/shared-types';
 import { Link } from '../router.js';
-import { Badge, Card, Empty, fmtDate, Loading, ModeBadge } from '../ui.js';
+import { Badge, Card, Empty, formatDate, Loading, ModeBadge } from '../ui.js';
 import { ApprovalActions } from './Approvals.js';
 
 interface Investigation {
@@ -112,14 +112,14 @@ const LIVE_LABEL: Record<string, string> = {
   'verification.stability': 'Verificação de estabilidade',
 };
 
-function summarize(e: LiveEvent): string {
-  const d = e.data;
+function summarize(event: LiveEvent): string {
+  const payload = event.data;
 
-  if (e.type === 'agent.tool_call') return `${d.agent ?? ''} → ${d.tool} (${d.status})`;
-  if (e.type === 'agent.started' || e.type === 'agent.completed') return String(d.agent ?? d.agentName ?? '');
-  if (e.type === 'evidence.collected') return `${d.evidenceId} · ${d.tool} (${d.status})`;
-  if (e.type === 'recovery.step_result') return `${d.operation}: ${d.ok ? 'ok' : 'falhou'}`;
-  if (e.type === 'recovery.verified') return d.passed ? 'aprovada' : 'reprovada';
+  if (event.type === 'agent.tool_call') return `${payload.agent ?? ''} → ${payload.tool} (${payload.status})`;
+  if (event.type === 'agent.started' || event.type === 'agent.completed') return String(payload.agent ?? payload.agentName ?? '');
+  if (event.type === 'evidence.collected') return `${payload.evidenceId} · ${payload.tool} (${payload.status})`;
+  if (event.type === 'recovery.step_result') return `${payload.operation}: ${payload.ok ? 'ok' : 'falhou'}`;
+  if (event.type === 'recovery.verified') return payload.passed ? 'aprovada' : 'reprovada';
 
   return '';
 }
@@ -131,109 +131,155 @@ function useLiveEvents(id: string, onEvent: () => void) {
   useEffect(() => {
     setEvents([]);
     setConnected(false);
-    const es = new EventSource(eventsUrl(id));
+    const eventSource = new EventSource(eventsUrl(id));
 
-    es.addEventListener('ready', () => setConnected(true));
-    es.addEventListener('investigation', (m) => {
-      const e = JSON.parse((m as MessageEvent<string>).data) as LiveEvent;
+    eventSource.addEventListener('ready', () => setConnected(true));
+    eventSource.addEventListener('investigation', (message) => {
+      const liveEvent = JSON.parse((message as MessageEvent<string>).data) as LiveEvent;
 
-      setEvents((prev) => [...prev.slice(-300), e]);
+      setEvents((previous) => [...previous.slice(-300), liveEvent]);
       onEvent();
     });
-    es.onerror = () => setConnected(false);
+    eventSource.onerror = () => setConnected(false);
 
-    return () => es.close();
+    return () => eventSource.close();
   }, [id]);
 
   return { events, connected };
 }
 
+type RecoveryPlan = Investigation['recoveryPlans'][number];
+
+function RecoveryPlanCard({ plan, role }: { plan: RecoveryPlan; role?: Role | undefined }) {
+  return (
+    <Card
+      title={
+        <>
+          Plano de recuperação v{plan.version} <Badge value={plan.status} /> <Badge value={`risco ${plan.riskLevel}`} kind={plan.riskLevel} />
+        </>
+      }
+    >
+      <p>{plan.summary}</p>
+      <ol>
+        {plan.steps.map((step, index) => (
+          <li key={index}>
+            <code>{step.operation}</code> <code className="muted">{JSON.stringify(step.params)}</code>
+            {step.rationale && <div className="muted small">{step.rationale}</div>}
+          </li>
+        ))}
+      </ol>
+      <dl className="kv small">
+        <dt>Impacto esperado</dt>
+        <dd>{plan.expectedImpact}</dd>
+        <dt>Pré-condições</dt>
+        <dd>{plan.preconditions.join('; ') || '—'}</dd>
+        <dt>Riscos</dt>
+        <dd>{plan.risks.join('; ') || '—'}</dd>
+        <dt>Verificação</dt>
+        <dd>{plan.verification.map((check) => check.description).join('; ') || '—'}</dd>
+        <dt>Rollback</dt>
+        <dd>{plan.rollbackStrategy}</dd>
+        <dt>Hash</dt>
+        <dd>
+          <code className="hash">{plan.planHash}</code>
+        </dd>
+      </dl>
+      {plan.approvals.map((approval) => (
+        <div key={approval.id} className="approval-row">
+          <Badge value={approval.status} />{' '}
+          <span className="muted small">
+            expira {formatDate(approval.expiresAt)}
+            {approval.invalidReason ? ` · ${approval.invalidReason}` : ''}
+          </span>
+          {approval.status === 'PENDING' && <ApprovalActions id={approval.id} role={role} planHash={plan.planHash} />}
+        </div>
+      ))}
+      {plan.executionResult != null && (
+        <details>
+          <summary>Resultado da execução</summary>
+          <pre>{JSON.stringify(plan.executionResult, null, 2)}</pre>
+        </details>
+      )}
+    </Card>
+  );
+}
+
 export function InvestigationPage({ id, role }: { id: string; role?: Role | undefined }) {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['investigation', id], queryFn: () => api<Investigation>(`/investigations/${id}`), refetchInterval: 15_000 });
-  const ev = useQuery({ queryKey: ['evidences', id], queryFn: () => api<Evidence[]>(`/investigations/${id}/evidences`) });
+  const queryClient = useQueryClient();
+  const investigationQuery = useQuery({ queryKey: ['investigation', id], queryFn: () => api<Investigation>(`/investigations/${id}`), refetchInterval: 15_000 });
+  const evidenceQuery = useQuery({ queryKey: ['evidences', id], queryFn: () => api<Evidence[]>(`/investigations/${id}/evidences`) });
   const [open, setOpen] = useState<string | null>(null);
   const live = useLiveEvents(id, () => {
-    void qc.invalidateQueries({ queryKey: ['investigation', id] });
-    void qc.invalidateQueries({ queryKey: ['evidences', id] });
+    void queryClient.invalidateQueries({ queryKey: ['investigation', id] });
+    void queryClient.invalidateQueries({ queryKey: ['evidences', id] });
   });
 
-  if (!q.data) return <Loading error={q.error} />;
-  const inv = q.data;
-  const d = inv.diagnosis;
-  const evById = new Map((ev.data ?? []).map((e) => [e.id, e]));
-  const evLink = (eid: string) => (
+  if (!investigationQuery.data) return <Loading error={investigationQuery.error} />;
+  const investigation = investigationQuery.data;
+  const diagnosis = investigation.diagnosis;
+  const evidenceById = new Map((evidenceQuery.data ?? []).map((evidence) => [evidence.id, evidence]));
+  const evidenceLink = (evidenceId: string) => (
     <button
-      key={eid}
-      className={`chip ${evById.has(eid) ? '' : 'chip-missing'}`}
-      onClick={() => setOpen(open === eid ? null : eid)}
-      title={evById.get(eid)?.sourceReference ?? 'evidência não encontrada'}
+      key={evidenceId}
+      className={`chip ${evidenceById.has(evidenceId) ? '' : 'chip-missing'}`}
+      onClick={() => setOpen(open === evidenceId ? null : evidenceId)}
+      title={evidenceById.get(evidenceId)?.sourceReference ?? 'evidência não encontrada'}
     >
-      {eid}
+      {evidenceId}
     </button>
   );
+  const stats: Array<[string, string | number]> = [
+    ['Iterações', investigation.iterations],
+    [investigation.llmMode === 'rule-based' ? 'Chamadas ao motor de regras' : 'Chamadas LLM', investigation.llmCalls],
+    ['Ferramentas', investigation.toolCalls],
+    ['Evidências', investigation._count.evidences],
+    ['Tokens', investigation.totalTokens],
+    ['Custo estimado', Number(investigation.costUsd) ? `US$ ${Number(investigation.costUsd).toFixed(4)}` : '—'],
+  ];
 
   return (
     <>
       <p className="crumbs">
-        <Link to="/incidents">Incidentes</Link> / <Link to={`/incidents/${inv.incident.id}`}>{inv.incident.title}</Link> /
+        <Link to="/incidents">Incidentes</Link> / <Link to={`/incidents/${investigation.incident.id}`}>{investigation.incident.title}</Link> /
       </p>
       <h1>
-        Investigação <Badge value={inv.status} /> <ModeBadge mode={inv.llmMode} model={inv.model} />
+        Investigação <Badge value={investigation.status} /> <ModeBadge mode={investigation.llmMode} model={investigation.model} />
       </h1>
-      {inv.llmMode === 'rule-based' && (
+      {investigation.llmMode === 'rule-based' && (
         <p className="notice">
           Esta investigação rodou em <strong>modo controlado</strong>: regras determinísticas sobre dados reais do laboratório, sem LLM. Serve para demonstração
           e baseline; não mede a qualidade de um modelo.
         </p>
       )}
-      {inv.error && <p className="error">{inv.error}</p>}
+      {investigation.error && <p className="error">{investigation.error}</p>}
       <div className="stats">
-        <div className="stat">
-          <span>Iterações</span>
-          <strong>{inv.iterations}</strong>
-        </div>
-        <div className="stat">
-          <span>{inv.llmMode === 'rule-based' ? 'Chamadas ao motor de regras' : 'Chamadas LLM'}</span>
-          <strong>{inv.llmCalls}</strong>
-        </div>
-        <div className="stat">
-          <span>Ferramentas</span>
-          <strong>{inv.toolCalls}</strong>
-        </div>
-        <div className="stat">
-          <span>Evidências</span>
-          <strong>{inv._count.evidences}</strong>
-        </div>
-        <div className="stat">
-          <span>Tokens</span>
-          <strong>{inv.totalTokens}</strong>
-        </div>
-        <div className="stat">
-          <span>Custo estimado</span>
-          <strong>{Number(inv.costUsd) ? `US$ ${Number(inv.costUsd).toFixed(4)}` : '—'}</strong>
-        </div>
+        {stats.map(([label, value]) => (
+          <div key={label} className="stat">
+            <span>{label}</span>
+            <strong>{value}</strong>
+          </div>
+        ))}
       </div>
 
       <div className="grid-2">
         <div>
           <Card title="Diagnóstico">
-            {!d ? (
+            {!diagnosis ? (
               <Empty>Ainda sem diagnóstico.</Empty>
             ) : (
               <>
                 <h3>
-                  {d.title} <Badge value={d.conclusive ? 'conclusivo' : 'não conclusivo'} kind={d.conclusive ? 'ok' : 'warn'} />
+                  {diagnosis.title} <Badge value={diagnosis.conclusive ? 'conclusivo' : 'não conclusivo'} kind={diagnosis.conclusive ? 'ok' : 'warn'} />
                 </h3>
                 <p className="muted small">
-                  Categoria {d.category} · confiança declarada {d.confidence.toFixed(2)}
+                  Categoria {diagnosis.category} · confiança declarada {diagnosis.confidence.toFixed(2)}
                 </p>
-                <p className="pre">{d.explanation}</p>
-                <div className="chips">Evidências: {d.evidenceIds.map(evLink)}</div>
-                {d.limitations.length > 0 && (
+                <p className="pre">{diagnosis.explanation}</p>
+                <div className="chips">Evidências: {diagnosis.evidenceIds.map(evidenceLink)}</div>
+                {diagnosis.limitations.length > 0 && (
                   <ul className="small">
-                    {d.limitations.map((l) => (
-                      <li key={l}>{l}</li>
+                    {diagnosis.limitations.map((limitation) => (
+                      <li key={limitation}>{limitation}</li>
                     ))}
                   </ul>
                 )}
@@ -242,7 +288,7 @@ export function InvestigationPage({ id, role }: { id: string; role?: Role | unde
           </Card>
 
           <Card title="Hipóteses (validadas deterministicamente)">
-            {inv.hypotheses.length === 0 ? (
+            {investigation.hypotheses.length === 0 ? (
               <Empty>Nenhuma hipótese ainda.</Empty>
             ) : (
               <table>
@@ -257,25 +303,25 @@ export function InvestigationPage({ id, role }: { id: string; role?: Role | unde
                   </tr>
                 </thead>
                 <tbody>
-                  {inv.hypotheses.map((h) => (
-                    <tr key={h.id}>
+                  {investigation.hypotheses.map((hypothesis) => (
+                    <tr key={hypothesis.id}>
                       <td>
-                        {h.rank}
-                        <span className="muted small"> it{h.iteration}</span>
+                        {hypothesis.rank}
+                        <span className="muted small"> it{hypothesis.iteration}</span>
                       </td>
                       <td>
-                        <strong>{h.title}</strong>
-                        <div className="muted small">{h.category}</div>
+                        <strong>{hypothesis.title}</strong>
+                        <div className="muted small">{hypothesis.category}</div>
                       </td>
-                      <td>{h.score.toFixed(2)}</td>
-                      <td>{(h.coverage * 100).toFixed(0)}%</td>
+                      <td>{hypothesis.score.toFixed(2)}</td>
+                      <td>{(hypothesis.coverage * 100).toFixed(0)}%</td>
                       <td className="chips">
-                        {h.supportingEvidenceIds.map(evLink)}
-                        {h.contradictingEvidenceIds.length > 0 && <span className="muted small"> contra: </span>}
-                        {h.contradictingEvidenceIds.map(evLink)}
+                        {hypothesis.supportingEvidenceIds.map(evidenceLink)}
+                        {hypothesis.contradictingEvidenceIds.length > 0 && <span className="muted small"> contra: </span>}
+                        {hypothesis.contradictingEvidenceIds.map(evidenceLink)}
                       </td>
                       <td>
-                        <Badge value={h.status} />
+                        <Badge value={hypothesis.status} />
                       </td>
                     </tr>
                   ))}
@@ -284,77 +330,30 @@ export function InvestigationPage({ id, role }: { id: string; role?: Role | unde
             )}
           </Card>
 
-          {inv.recoveryPlans.map((p) => (
-            <Card
-              key={p.id}
-              title={
-                <>
-                  Plano de recuperação v{p.version} <Badge value={p.status} /> <Badge value={`risco ${p.riskLevel}`} kind={p.riskLevel} />
-                </>
-              }
-            >
-              <p>{p.summary}</p>
-              <ol>
-                {p.steps.map((s, n) => (
-                  <li key={n}>
-                    <code>{s.operation}</code> <code className="muted">{JSON.stringify(s.params)}</code>
-                    {s.rationale && <div className="muted small">{s.rationale}</div>}
-                  </li>
-                ))}
-              </ol>
-              <dl className="kv small">
-                <dt>Impacto esperado</dt>
-                <dd>{p.expectedImpact}</dd>
-                <dt>Pré-condições</dt>
-                <dd>{p.preconditions.join('; ') || '—'}</dd>
-                <dt>Riscos</dt>
-                <dd>{p.risks.join('; ') || '—'}</dd>
-                <dt>Verificação</dt>
-                <dd>{p.verification.map((v) => v.description).join('; ') || '—'}</dd>
-                <dt>Rollback</dt>
-                <dd>{p.rollbackStrategy}</dd>
-                <dt>Hash</dt>
-                <dd>
-                  <code className="hash">{p.planHash}</code>
-                </dd>
-              </dl>
-              {p.approvals.map((a) => (
-                <div key={a.id} className="approval-row">
-                  <Badge value={a.status} />{' '}
-                  <span className="muted small">
-                    expira {fmtDate(a.expiresAt)}
-                    {a.invalidReason ? ` · ${a.invalidReason}` : ''}
-                  </span>
-                  {a.status === 'PENDING' && <ApprovalActions id={a.id} role={role} planHash={p.planHash} />}
-                </div>
-              ))}
-              {p.executionResult != null && (
-                <details>
-                  <summary>Resultado da execução</summary>
-                  <pre>{JSON.stringify(p.executionResult, null, 2)}</pre>
-                </details>
-              )}
-            </Card>
+          {investigation.recoveryPlans.map((plan) => (
+            <RecoveryPlanCard key={plan.id} plan={plan} role={role} />
           ))}
 
           <Card title="Agentes">
-            {inv.agentExecutions.map((a) => (
-              <details key={a.id} className="agent">
+            {investigation.agentExecutions.map((execution) => (
+              <details key={execution.id} className="agent">
                 <summary>
-                  <strong>{a.agentName}</strong> <span className="muted small">it{a.iteration}</span> <Badge value={a.status} />{' '}
-                  <span className="muted small">{a.toolCallCount} ferramenta(s)</span>
+                  <strong>{execution.agentName}</strong> <span className="muted small">it{execution.iteration}</span> <Badge value={execution.status} />{' '}
+                  <span className="muted small">{execution.toolCallCount} ferramenta(s)</span>
                 </summary>
-                {a.objective && <p className="muted small">Objetivo: {a.objective}</p>}
-                <p>{a.summary}</p>
-                {a.output?.findings?.map((f, n) => (
-                  <div key={n} className="finding">
-                    <Badge value={f.severity} /> <strong>{f.title}</strong> — {f.description} <span className="chips">{f.evidenceIds.map(evLink)}</span>
+                {execution.objective && <p className="muted small">Objetivo: {execution.objective}</p>}
+                <p>{execution.summary}</p>
+                {execution.output?.findings?.map((finding, index) => (
+                  <div key={index} className="finding">
+                    <Badge value={finding.severity} /> <strong>{finding.title}</strong> — {finding.description}{' '}
+                    <span className="chips">{finding.evidenceIds.map(evidenceLink)}</span>
                   </div>
                 ))}
                 <ul className="small">
-                  {a.toolCalls.map((t, n) => (
-                    <li key={n}>
-                      <code>{t.tool}</code> {t.status} {t.evidenceId && evLink(t.evidenceId)} <span className="muted">{t.durationMs} ms</span>
+                  {execution.toolCalls.map((toolCall, index) => (
+                    <li key={index}>
+                      <code>{toolCall.tool}</code> {toolCall.status} {toolCall.evidenceId && evidenceLink(toolCall.evidenceId)}{' '}
+                      <span className="muted">{toolCall.durationMs} ms</span>
                     </li>
                   ))}
                 </ul>
@@ -375,25 +374,25 @@ export function InvestigationPage({ id, role }: { id: string; role?: Role | unde
               <Empty>Aguardando eventos… (eventos anteriores à abertura desta página não são reenviados; o estado persistido está ao lado)</Empty>
             ) : (
               <ol className="feed">
-                {live.events.map((e, n) => (
-                  <li key={n}>
-                    <span className="muted small">{new Date(e.at).toLocaleTimeString('pt-BR')}</span> {LIVE_LABEL[e.type] ?? e.type}{' '}
-                    <span className="muted small">{summarize(e)}</span>
+                {live.events.map((event, index) => (
+                  <li key={index}>
+                    <span className="muted small">{new Date(event.at).toLocaleTimeString('pt-BR')}</span> {LIVE_LABEL[event.type] ?? event.type}{' '}
+                    <span className="muted small">{summarize(event)}</span>
                   </li>
                 ))}
               </ol>
             )}
           </Card>
-          <Card title={`Evidências (${ev.data?.length ?? 0})`}>
-            {(ev.data ?? []).map((e) => (
-              <details key={e.id} open={open === e.id} className="evidence">
+          <Card title={`Evidências (${evidenceQuery.data?.length ?? 0})`}>
+            {(evidenceQuery.data ?? []).map((evidence) => (
+              <details key={evidence.id} open={open === evidence.id} className="evidence">
                 <summary>
-                  <code>{e.id}</code> {e.provider} · {e.type} <span className="muted small">{e.agentExecution?.agentName}</span>
+                  <code>{evidence.id}</code> {evidence.provider} · {evidence.type} <span className="muted small">{evidence.agentExecution?.agentName}</span>
                 </summary>
                 <p className="muted small">
-                  Fonte: {e.sourceReference} · {fmtDate(e.timestamp)}
+                  Fonte: {evidence.sourceReference} · {formatDate(evidence.timestamp)}
                 </p>
-                <pre>{JSON.stringify(e.content, null, 2).slice(0, 6000)}</pre>
+                <pre>{JSON.stringify(evidence.content, null, 2).slice(0, 6000)}</pre>
               </details>
             ))}
           </Card>

@@ -10,8 +10,8 @@ const key = process.env.ENCRYPTION_KEY;
 if (!key) throw new Error('ENCRYPTION_KEY não configurada');
 const password = process.env.SEED_PASSWORD ?? 'aiops-lab-2026';
 
-async function user(email: string, name: string) {
-  const passwordHash = await bcrypt.hash(password, 10);
+async function user(email: string, name: string, userPassword = password) {
+  const passwordHash = await bcrypt.hash(userPassword, 10);
 
   return prisma.user.upsert({ where: { email }, create: { email, name, passwordHash }, update: {} });
 }
@@ -29,15 +29,15 @@ async function integration(
   projectId: string,
   provider: 'PROMETHEUS' | 'LOKI' | 'POSTGRES' | 'LAB_DEPLOYMENTS' | 'LAB_RECOVERY' | 'GITHUB' | 'SENTRY',
   name: string,
-  cfg: Record<string, string>,
+  settings: Record<string, string>,
   secrets?: Record<string, string>,
 ) {
   const secretsEncrypted = secrets ? encryptJson(secrets, key!) : null;
 
   await prisma.integration.upsert({
     where: { organizationId_name: { organizationId, name } },
-    create: { organizationId, projectId, provider, name, config: cfg, secretsEncrypted, status: 'UNKNOWN' },
-    update: { config: cfg, secretsEncrypted },
+    create: { organizationId, projectId, provider, name, config: settings, secretsEncrypted, status: 'UNKNOWN' },
+    update: { config: settings, secretsEncrypted },
   });
 }
 
@@ -50,12 +50,14 @@ async function main() {
   const responder = await user('responder@aiops.local', 'Renata Responder');
   const viewer = await user('viewer@aiops.local', 'Vítor Viewer');
   const outsider = await user('outsider@outra.local', 'Otto Outsider');
+  const rafael = await user('rafael@aiops.local', 'Rafael', 'teste123');
 
   await member(lab.id, owner.id, 'OWNER');
   await member(lab.id, admin.id, 'ADMIN');
   await member(lab.id, responder.id, 'RESPONDER');
   await member(lab.id, viewer.id, 'VIEWER');
   await member(other.id, outsider.id, 'OWNER');
+  await member(lab.id, rafael.id, 'OWNER');
 
   const project = await prisma.project.upsert({
     where: { organizationId_name: { organizationId: lab.id, name: 'Loja Demo' } },
@@ -103,12 +105,14 @@ async function main() {
     update: {},
   });
 
-  console.log(`Seed concluído. Organizações: ${lab.slug}, ${other.slug}. Usuários: owner/admin/responder/viewer@aiops.local, outsider@outra.local`);
+  console.log(
+    `Seed concluído. Organizações: ${lab.slug}, ${other.slug}. Usuários: rafael@aiops.local, owner/admin/responder/viewer@aiops.local, outsider@outra.local`,
+  );
 }
 
 main()
-  .catch((e) => {
-    console.error(e);
+  .catch((seedError) => {
+    console.error(seedError);
     process.exit(1);
   })
   .finally(() => prisma.$disconnect());

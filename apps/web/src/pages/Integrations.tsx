@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { api, can } from '../api.js';
 import type { Role } from '@aiops/shared-types';
-import { Badge, Card, Empty, fmtDate, Loading } from '../ui.js';
+import { Badge, Card, Empty, formatDate, Loading } from '../ui.js';
 
 interface Integration {
   id: string;
@@ -20,27 +20,27 @@ interface List {
 }
 
 export function IntegrationsPage({ role }: { role?: Role | undefined }) {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['integrations'], queryFn: () => api<List>('/integrations') });
+  const queryClient = useQueryClient();
+  const integrations = useQuery({ queryKey: ['integrations'], queryFn: () => api<List>('/integrations') });
   const admin = can(role, 'integrations:write');
   const test = useMutation({
     mutationFn: (id: string) => api(`/integrations/${id}/test`, { method: 'POST' }),
-    onSettled: () => qc.invalidateQueries({ queryKey: ['integrations'] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['integrations'] }),
   });
   const [provider, setProvider] = useState('');
   const [name, setName] = useState('');
   const [fields, setFields] = useState<Record<string, string>>({});
-  const spec = provider && q.data ? q.data.providers[provider] : undefined;
+  const spec = provider && integrations.data ? integrations.data.providers[provider] : undefined;
   const create = useMutation({
     mutationFn: () => {
-      const pick = (keys: string[]) => Object.fromEntries(keys.filter((k) => fields[k]).map((k) => [k, fields[k]!]));
+      const pick = (keys: string[]) => Object.fromEntries(keys.filter((key) => fields[key]).map((key) => [key, fields[key]!]));
 
       return api('/integrations', { method: 'POST', body: { provider, name, config: pick(spec!.config), secrets: pick(spec!.secrets) } });
     },
-    onSuccess: () => (setFields({}), setName(''), setProvider(''), qc.invalidateQueries({ queryKey: ['integrations'] })),
+    onSuccess: () => (setFields({}), setName(''), setProvider(''), queryClient.invalidateQueries({ queryKey: ['integrations'] })),
   });
 
-  if (!q.data) return <Loading error={q.error} />;
+  if (!integrations.data) return <Loading error={integrations.error} />;
 
   return (
     <>
@@ -50,7 +50,7 @@ export function IntegrationsPage({ role }: { role?: Role | undefined }) {
         ausentes aparecem como não configuradas — nada é simulado.
       </p>
       <Card>
-        {q.data.items.length === 0 ? (
+        {integrations.data.items.length === 0 ? (
           <Empty>Nenhuma integração.</Empty>
         ) : (
           <table>
@@ -66,23 +66,23 @@ export function IntegrationsPage({ role }: { role?: Role | undefined }) {
               </tr>
             </thead>
             <tbody>
-              {q.data.items.map((i) => (
-                <tr key={i.id}>
-                  <td>{i.provider}</td>
-                  <td>{i.name}</td>
+              {integrations.data.items.map((integration) => (
+                <tr key={integration.id}>
+                  <td>{integration.provider}</td>
+                  <td>{integration.name}</td>
                   <td className="small">
-                    {Object.entries(i.config)
-                      .map(([k, v]) => `${k}=${v}`)
+                    {Object.entries(integration.config)
+                      .map(([key, value]) => `${key}=${value}`)
                       .join(' · ') || '—'}
                   </td>
-                  <td className="small">{i.configuredSecrets.map((s) => `${s} ●●●●`).join(', ') || '—'}</td>
+                  <td className="small">{integration.configuredSecrets.map((secretName) => `${secretName} ●●●●`).join(', ') || '—'}</td>
                   <td>
-                    <Badge value={i.status} /> <span className="muted small">{i.statusMessage}</span>
+                    <Badge value={integration.status} /> <span className="muted small">{integration.statusMessage}</span>
                   </td>
-                  <td className="small">{fmtDate(i.lastCheckedAt)}</td>
+                  <td className="small">{formatDate(integration.lastCheckedAt)}</td>
                   <td>
                     {admin && (
-                      <button disabled={test.isPending} onClick={() => test.mutate(i.id)}>
+                      <button disabled={test.isPending} onClick={() => test.mutate(integration.id)}>
                         Testar
                       </button>
                     )}
@@ -95,30 +95,35 @@ export function IntegrationsPage({ role }: { role?: Role | undefined }) {
       </Card>
       {admin && (
         <Card title="Nova integração">
-          <form className="form-grid" onSubmit={(e: FormEvent) => (e.preventDefault(), create.mutate())}>
+          <form className="form-grid" onSubmit={(event: FormEvent) => (event.preventDefault(), create.mutate())}>
             <label>
               Provedor
-              <select required value={provider} onChange={(e) => (setProvider(e.target.value), setFields({}))}>
+              <select required value={provider} onChange={(event) => (setProvider(event.target.value), setFields({}))}>
                 <option value="">Selecione…</option>
-                {Object.keys(q.data.providers).map((p) => (
-                  <option key={p}>{p}</option>
+                {Object.keys(integrations.data.providers).map((providerName) => (
+                  <option key={providerName}>{providerName}</option>
                 ))}
               </select>
             </label>
             <label>
               Nome
-              <input required minLength={2} value={name} onChange={(e) => setName(e.target.value)} />
+              <input required minLength={2} value={name} onChange={(event) => setName(event.target.value)} />
             </label>
-            {spec?.config.map((k) => (
-              <label key={k}>
-                {k}
-                <input value={fields[k] ?? ''} onChange={(e) => setFields({ ...fields, [k]: e.target.value })} />
+            {spec?.config.map((field) => (
+              <label key={field}>
+                {field}
+                <input value={fields[field] ?? ''} onChange={(event) => setFields({ ...fields, [field]: event.target.value })} />
               </label>
             ))}
-            {spec?.secrets.map((k) => (
-              <label key={k}>
-                {k} (segredo)
-                <input type="password" autoComplete="off" value={fields[k] ?? ''} onChange={(e) => setFields({ ...fields, [k]: e.target.value })} />
+            {spec?.secrets.map((field) => (
+              <label key={field}>
+                {field} (segredo)
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={fields[field] ?? ''}
+                  onChange={(event) => setFields({ ...fields, [field]: event.target.value })}
+                />
               </label>
             ))}
             {create.error && <p className="error wide">{(create.error as Error).message}</p>}
