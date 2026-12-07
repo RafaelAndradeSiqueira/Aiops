@@ -1,0 +1,287 @@
+{
+  "summary": {
+    "mode": "rule-based",
+    "model": null,
+    "executedAt": "2026-12-07T14:33:34.977Z",
+    "scenarios": 8,
+    "rootCauseAccuracy": 0.625,
+    "conclusiveRate": 0.875,
+    "falsePositives": 3,
+    "recoveryPlanAccuracy": 0.625,
+    "insufficiencyRecognizedInControl": false,
+    "avgToolCalls": 10,
+    "avgDurationSec": 3.2997777777777775,
+    "avgTopHypothesisCoverage": 0.5357142857142857,
+    "totalTokens": 0,
+    "totalCostUsd": 0,
+    "errors": 0
+  },
+  "results": [
+    {
+      "case": "control-no-incident",
+      "expectedCategory": null,
+      "diagnosedCategory": "application_error",
+      "conclusive": true,
+      "correct": false,
+      "falsePositive": true,
+      "planMatchesExpected": false,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "http-500"
+          }
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 1,
+      "topHypothesisCoverage": 0.25,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.287,
+      "error": null,
+      "investigationId": "220b3ae2-9ab8-4950-93c3-c36e73e4d315"
+    },
+    {
+      "case": "http-500",
+      "expectedCategory": "application_error",
+      "diagnosedCategory": "application_error",
+      "conclusive": true,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "http-500"
+          }
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 2,
+      "topHypothesisCoverage": 0.5,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.031,
+      "error": null,
+      "investigationId": "2d4c3479-b8e9-417f-a429-0f2ee368a394"
+    },
+    {
+      "case": "slow-query",
+      "expectedCategory": "slow_query",
+      "diagnosedCategory": "unknown",
+      "conclusive": false,
+      "correct": false,
+      "falsePositive": false,
+      "planMatchesExpected": false,
+      "planOperations": [],
+      "iterations": 2,
+      "evidenceCount": 18,
+      "unusableEvidence": 0,
+      "citedEvidence": 0,
+      "topHypothesisCoverage": null,
+      "toolCalls": 18,
+      "llmCalls": 37,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.143,
+      "error": null,
+      "investigationId": "65ee5527-8d47-4f75-9759-d7fd0d2cc5a8"
+    },
+    {
+      "case": "connection-pool",
+      "expectedCategory": "connection_pool_exhaustion",
+      "diagnosedCategory": "connection_pool_exhaustion",
+      "conclusive": true,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "connection-pool"
+          }
+        },
+        {
+          "operation": "reset_connection_pool",
+          "params": {}
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 3,
+      "topHypothesisCoverage": 0.75,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.279,
+      "error": null,
+      "investigationId": "f4851076-0aaa-41ec-9599-378f2a4f915f"
+    },
+    {
+      "case": "high-cpu",
+      "expectedCategory": "resource_saturation",
+      "diagnosedCategory": "connection_pool_exhaustion",
+      "conclusive": true,
+      "correct": false,
+      "falsePositive": true,
+      "planMatchesExpected": false,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "connection-pool"
+          }
+        },
+        {
+          "operation": "reset_connection_pool",
+          "params": {}
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 1,
+      "topHypothesisCoverage": 0.25,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 4.265,
+      "error": null,
+      "investigationId": "3be11814-6088-4f5e-a602-3c77586d8003"
+    },
+    {
+      "case": "bad-deployment",
+      "expectedCategory": "deployment_regression",
+      "diagnosedCategory": "deployment_regression",
+      "conclusive": true,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [
+        {
+          "operation": "rollback_deployment",
+          "params": {
+            "targetVersion": "v1.3.2"
+          }
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 3,
+      "topHypothesisCoverage": 0.75,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.095,
+      "error": null,
+      "investigationId": "954ce8c7-c87e-4d63-82f9-6158fbe6b3d9"
+    },
+    {
+      "case": "dependency-timeout",
+      "expectedCategory": "dependency_failure",
+      "diagnosedCategory": "dependency_failure",
+      "conclusive": true,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "dependency-timeout"
+          }
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 2,
+      "topHypothesisCoverage": 0.5,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 2.983,
+      "error": null,
+      "investigationId": "abfc713e-240f-409b-92f3-b679cdf2f5b8"
+    },
+    {
+      "case": "deadlock",
+      "expectedCategory": "database_lock",
+      "diagnosedCategory": "database_lock",
+      "conclusive": true,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "deadlock"
+          }
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 3,
+      "topHypothesisCoverage": 0.75,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.305,
+      "error": null,
+      "investigationId": "7e9d47d0-159a-4e43-b96d-79727015ba4f"
+    },
+    {
+      "case": "latency-degradation",
+      "expectedCategory": "latency_degradation",
+      "diagnosedCategory": "connection_pool_exhaustion",
+      "conclusive": true,
+      "correct": false,
+      "falsePositive": true,
+      "planMatchesExpected": false,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "connection-pool"
+          }
+        },
+        {
+          "operation": "reset_connection_pool",
+          "params": {}
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 1,
+      "topHypothesisCoverage": 0.25,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.31,
+      "error": null,
+      "investigationId": "46c688f6-2c85-407a-9969-1d6cc79d1afc"
+    }
+  ]
+}
