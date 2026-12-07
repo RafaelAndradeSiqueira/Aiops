@@ -102,9 +102,16 @@ export function withBudget(client: LlmClient, budget: Budget): LlmClient {
     },
     async structured(messages, schema, name, ctx) {
       budget.beforeCall();
-      const r = await client.structured(messages, schema, name, ctx);
-      budget.record(r.usage);
-      return r;
+      try {
+        const r = await client.structured(messages, schema, name, ctx);
+        budget.record(r.usage);
+        return r;
+      } catch (err) {
+        // Tokens consumidos por uma chamada que falhou (ex.: saída inválida) também contam.
+        const usage = (err as { usage?: Usage }).usage;
+        if (usage) budget.record(usage);
+        throw err;
+      }
     },
   };
 }

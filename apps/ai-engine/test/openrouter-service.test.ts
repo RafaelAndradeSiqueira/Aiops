@@ -1,9 +1,12 @@
 import { llmEnvSchema } from '@aiops/config';
 import type { ChatOpenAI } from '@langchain/openai';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildModelConfig } from '../src/config.js';
 import { OpenRouterService } from '../src/services/openRouterService.js';
+import { Budget, withBudget, type LlmClient } from '../src/llm/types.js';
 
 // Chave fictícia usada só neste teste; nenhuma requisição sai da máquina.
 const FAKE_KEY = 'sk-or-teste-local-0000';
@@ -56,5 +59,62 @@ describe('OpenRouterService', () => {
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error).not.toContain(FAKE_KEY);
     expect(result.usage).toEqual({ inputTokens: 0, outputTokens: 0 });
+  });
+
+  it.each(['provider', 'tool'] as const)('contabiliza os tokens de uma resposta rejeitada e faz uma única requisição (estratégia %s)', async (strategy) => {
+    let requests = 0;
+    // Servidor local no formato da API de chat: responde conteúdo fora do schema, com uso informado.
+    const server = createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        requests++;
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          JSON.stringify({
+            id: 'x',
+            object: 'chat.completion',
+            created: 0,
+            model: 'fake',
+            choices: [{ index: 0, finish_reason: 'stop', message: { role: 'assistant', content: '{"ok":"isto não é boolean"}' } }],
+            usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 },
+          }),
+        );
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const port = (server.address() as AddressInfo).port;
+      const service = new OpenRouterService({
+        ...buildModelConfig(env()),
+        baseURL: `http://127.0.0.1:${port}/v1`,
+        maxRetries: 0,
+        structuredStrategy: strategy,
+      });
+      const result = await service.generateStructured('sistema', 'usuário', z.object({ ok: z.boolean() }));
+      expect(result.success).toBe(false);
+      expect(result.usage).toEqual({ inputTokens: 100, outputTokens: 20 });
+      expect(requests).toBe(1);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe('withBudget', () => {
+  it('registra no orçamento os tokens de uma chamada estruturada que falhou', async () => {
+    const budget = new Budget({ maxLlmCalls: 5, maxTokens: 10_000 });
+    const failing: LlmClient = {
+      mode: 'openrouter',
+      model: 'fake',
+      chat: async () => {
+        throw new Error('não usado');
+      },
+      structured: async () => {
+        throw Object.assign(new Error('Saída estruturada inválida'), { usage: { inputTokens: 300, outputTokens: 40 } });
+      },
+    };
+    await expect(withBudget(failing, budget).structured([], z.object({}), 'x', { agent: 'supervisor', purpose: 'structured' })).rejects.toThrow(/inválida/);
+    expect(budget.llmCalls).toBe(1);
+    expect(budget.totalTokens).toBe(340);
   });
 });

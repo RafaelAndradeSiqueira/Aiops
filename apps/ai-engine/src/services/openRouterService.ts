@@ -1,5 +1,6 @@
 import { ChatOpenAI } from '@langchain/openai';
 import { AIMessage, createAgent, HumanMessage, providerStrategy, SystemMessage, toolStrategy, type BaseMessage, type TypedToolStrategy } from 'langchain';
+import type { ChatGeneration, LLMResult } from '@langchain/core/outputs';
 import type { z } from 'zod';
 import type { ModelConfig } from '../config.js';
 import type { ToolSpec, Usage } from '../llm/types.js';
@@ -14,6 +15,9 @@ export interface CallOptions {
 export type StructuredResult<T> = { success: true; data: T; usage: Usage } | { success: false; error: string; usage: Usage };
 
 const ZERO: Usage = { inputTokens: 0, outputTokens: 0 };
+
+/** Agente de saída estruturada sem tools: uma chamada ao modelo e fim. Margem pequena para os nós internos. */
+const AGENT_RECURSION_LIMIT = 5;
 
 function usageOf(messages: BaseMessage[]): Usage {
   return messages.reduce<Usage>((acc, m) => {
@@ -72,19 +76,39 @@ export class OpenRouterService {
 
   /** Saída estruturada a partir de um histórico completo (ex.: relatório final após o loop de ferramentas). */
   async generateStructuredFromMessages<S extends z.ZodType>(messages: BaseMessage[], schema: S, options?: CallOptions): Promise<StructuredResult<z.infer<S>>> {
+    // Conta o uso de TODA chamada ao modelo feita dentro do agente, inclusive quando a execução
+    // falha depois (validação, timeout): o orçamento da investigação nunca pode ser subestimado.
+    const usage: Usage = { inputTokens: 0, outputTokens: 0 };
+    const usageCounter = {
+      handleLLMEnd(output: LLMResult) {
+        for (const gen of output.generations.flat() as Array<Partial<ChatGeneration>>) {
+          const u = gen.message && AIMessage.isInstance(gen.message) ? gen.message.usage_metadata : undefined;
+          usage.inputTokens += u?.input_tokens ?? 0;
+          usage.outputTokens += u?.output_tokens ?? 0;
+        }
+      },
+    };
     try {
       // Schema de domínio tratado como ZodType genérico: a validação tipada acontece no safeParse abaixo.
       const domainSchema: z.ZodType = schema;
-      const runConfig = { runName: options?.runName, tags: options?.tags, metadata: options?.metadata };
+      // Uma única requisição ao modelo por chamada orçada: sem retentativas internas do agente
+      // (handleError: false) e com recursionLimit baixo. A nova tentativa, quando houver, é feita
+      // por structuredWithRetry e passa de novo pelo orçamento.
+      const runConfig = {
+        runName: options?.runName,
+        tags: options?.tags,
+        metadata: options?.metadata,
+        callbacks: [usageCounter],
+        recursionLimit: AGENT_RECURSION_LIMIT,
+      };
       const data =
         this.config.structuredStrategy === 'tool'
           ? await createAgent({
               model: this.llmClient,
               tools: [],
-              responseFormat: toolStrategy(domainSchema) as TypedToolStrategy<Record<string, unknown>>,
+              responseFormat: toolStrategy(domainSchema, { handleError: false }) as TypedToolStrategy<Record<string, unknown>>,
             }).invoke({ messages }, runConfig)
           : await createAgent({ model: this.llmClient, tools: [], responseFormat: providerStrategy(domainSchema) }).invoke({ messages }, runConfig);
-      const usage = usageOf(data.messages as BaseMessage[]);
       // Defesa em profundidade: revalida com o schema do domínio (o LLM nunca é a fonte da verdade).
       const parsed = schema.safeParse(data.structuredResponse);
       if (!parsed.success) {
@@ -96,7 +120,7 @@ export class OpenRouterService {
       }
       return { success: true, data: parsed.data as z.infer<S>, usage };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Unknown error', usage: ZERO };
+      return { success: false, error: error instanceof Error ? error.message : 'Unknown error', usage };
     }
   }
 

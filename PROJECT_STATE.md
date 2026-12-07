@@ -22,7 +22,7 @@ Atualizado: 2026-12-07
 - Seed: `owner|admin|responder|viewer@aiops.local` e `outsider@outra.local`. A senha é `SEED_PASSWORD` (padrão do seed, apenas para o laboratório local).
 
 ## Testes (última execução: 2026-12-07)
-- Unitários ai-engine: 33/33 (inclui o grafo de investigação completo com `Send` e o `OpenRouterService` sem rede).
+- Unitários ai-engine: 36/36 (inclui o grafo de investigação completo com `Send`, o `OpenRouterService` sem rede e a contabilização de tokens de chamadas que falham).
 - API: 13/13.
 - Integração MCP: 8/8, contra o laboratório real.
 - Playwright: 5/5 (Edge).

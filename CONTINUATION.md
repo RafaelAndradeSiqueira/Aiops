@@ -19,7 +19,7 @@
 ## Comandos
 - Subir o ambiente: `docker compose up -d`; `pnpm build`; `pnpm dev:demo`; `pnpm dev:api`; `pnpm dev:workers`; `pnpm dev:web`.
 - Testes:
-  - `pnpm --filter @aiops/ai-engine test` (33);
+  - `pnpm --filter @aiops/ai-engine test` (36);
   - `pnpm --filter @aiops/api test` (13);
   - `pnpm --filter @aiops/ai-engine test:integration` (8, requer o laboratório);
   - `pnpm test:e2e` (5, Edge, requer a stack).
