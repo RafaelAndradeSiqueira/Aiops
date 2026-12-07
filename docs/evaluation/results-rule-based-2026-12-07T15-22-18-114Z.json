@@ -1,0 +1,258 @@
+{
+  "summary": {
+    "mode": "rule-based",
+    "model": null,
+    "executedAt": "2026-12-07T15:22:18.114Z",
+    "scenarios": 8,
+    "rootCauseAccuracy": 0.625,
+    "conclusiveRate": 0.625,
+    "falsePositives": 0,
+    "recoveryPlanAccuracy": 0.625,
+    "insufficiencyRecognizedInControl": true,
+    "avgToolCalls": 13,
+    "avgDurationSec": 3.9762222222222223,
+    "avgTopHypothesisCoverage": 0.6,
+    "totalTokens": 0,
+    "totalCostUsd": 0,
+    "errors": 0
+  },
+  "results": [
+    {
+      "case": "control-no-incident",
+      "expectedCategory": null,
+      "diagnosedCategory": "unknown",
+      "conclusive": false,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [],
+      "iterations": 2,
+      "evidenceCount": 18,
+      "unusableEvidence": 0,
+      "citedEvidence": 0,
+      "topHypothesisCoverage": null,
+      "toolCalls": 18,
+      "llmCalls": 37,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.51,
+      "error": null,
+      "investigationId": "3aa7283a-5850-4f41-b7c4-a8e5e7d053c4"
+    },
+    {
+      "case": "http-500",
+      "expectedCategory": "application_error",
+      "diagnosedCategory": "application_error",
+      "conclusive": true,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "http-500"
+          }
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 2,
+      "topHypothesisCoverage": 0.5,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.291,
+      "error": null,
+      "investigationId": "ca6cbae3-5c72-422e-96a0-e3d05b933b2b"
+    },
+    {
+      "case": "slow-query",
+      "expectedCategory": "slow_query",
+      "diagnosedCategory": "unknown",
+      "conclusive": false,
+      "correct": false,
+      "falsePositive": false,
+      "planMatchesExpected": false,
+      "planOperations": [],
+      "iterations": 2,
+      "evidenceCount": 18,
+      "unusableEvidence": 0,
+      "citedEvidence": 0,
+      "topHypothesisCoverage": null,
+      "toolCalls": 18,
+      "llmCalls": 37,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.212,
+      "error": null,
+      "investigationId": "06166591-b9a2-4d52-b730-5a82ee2633e6"
+    },
+    {
+      "case": "connection-pool",
+      "expectedCategory": "connection_pool_exhaustion",
+      "diagnosedCategory": "connection_pool_exhaustion",
+      "conclusive": true,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "connection-pool"
+          }
+        },
+        {
+          "operation": "reset_connection_pool",
+          "params": {}
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 3,
+      "topHypothesisCoverage": 0.75,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.499,
+      "error": null,
+      "investigationId": "3935fd28-b27d-46cf-9807-93255265c475"
+    },
+    {
+      "case": "high-cpu",
+      "expectedCategory": "resource_saturation",
+      "diagnosedCategory": "unknown",
+      "conclusive": false,
+      "correct": false,
+      "falsePositive": false,
+      "planMatchesExpected": false,
+      "planOperations": [],
+      "iterations": 2,
+      "evidenceCount": 18,
+      "unusableEvidence": 0,
+      "citedEvidence": 0,
+      "topHypothesisCoverage": null,
+      "toolCalls": 18,
+      "llmCalls": 37,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 8.584,
+      "error": null,
+      "investigationId": "ec3c33e1-57d3-47fd-9b9e-b1032f6b4bb7"
+    },
+    {
+      "case": "bad-deployment",
+      "expectedCategory": "deployment_regression",
+      "diagnosedCategory": "deployment_regression",
+      "conclusive": true,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [
+        {
+          "operation": "rollback_deployment",
+          "params": {
+            "targetVersion": "v1.3.2"
+          }
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 3,
+      "topHypothesisCoverage": 0.75,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.37,
+      "error": null,
+      "investigationId": "a340c52d-89d4-4aac-8f50-78e954009eff"
+    },
+    {
+      "case": "dependency-timeout",
+      "expectedCategory": "dependency_failure",
+      "diagnosedCategory": "dependency_failure",
+      "conclusive": true,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "dependency-timeout"
+          }
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 2,
+      "topHypothesisCoverage": 0.5,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.374,
+      "error": null,
+      "investigationId": "e559da4d-3198-4933-a11c-df75711aba84"
+    },
+    {
+      "case": "deadlock",
+      "expectedCategory": "database_lock",
+      "diagnosedCategory": "database_lock",
+      "conclusive": true,
+      "correct": true,
+      "falsePositive": false,
+      "planMatchesExpected": true,
+      "planOperations": [
+        {
+          "operation": "disable_feature_flag",
+          "params": {
+            "flag": "deadlock"
+          }
+        }
+      ],
+      "iterations": 1,
+      "evidenceCount": 9,
+      "unusableEvidence": 0,
+      "citedEvidence": 2,
+      "topHypothesisCoverage": 0.5,
+      "toolCalls": 9,
+      "llmCalls": 20,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.529,
+      "error": null,
+      "investigationId": "1ff732d1-f3eb-44e8-a40d-9ca1f3d701e9"
+    },
+    {
+      "case": "latency-degradation",
+      "expectedCategory": "latency_degradation",
+      "diagnosedCategory": "unknown",
+      "conclusive": false,
+      "correct": false,
+      "falsePositive": false,
+      "planMatchesExpected": false,
+      "planOperations": [],
+      "iterations": 2,
+      "evidenceCount": 18,
+      "unusableEvidence": 0,
+      "citedEvidence": 0,
+      "topHypothesisCoverage": null,
+      "toolCalls": 18,
+      "llmCalls": 37,
+      "totalTokens": 0,
+      "costUsd": 0,
+      "durationSec": 3.417,
+      "error": null,
+      "investigationId": "7fbe0c81-b29b-49a3-a880-48fc448d5d87"
+    }
+  ]
+}
