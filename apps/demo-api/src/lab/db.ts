@@ -3,6 +3,7 @@ import { logger } from './logger.js';
 import { dbErrors, dbPoolConnections, dbPoolMax, dbQueryDuration } from './metrics.js';
 
 const POOL_MAX = Number(process.env.LAB_DB_POOL_MAX ?? 10);
+const guardedClients = new WeakSet<pg.PoolClient>();
 
 export interface DatabaseOptions {
   /** Pool administrativo (flags, deployments, recuperação) separado do pool da aplicação. */
@@ -79,7 +80,18 @@ export class Database {
   /** Obtém um cliente dedicado (para transações ou para simular vazamento). */
   async connect(): Promise<pg.PoolClient> {
     try {
-      return await this.pool.connect();
+      const client = await this.pool.connect();
+      // Clientes retirados do pool (em uso ou vazados pelo cenário connection-pool) não são cobertos
+      // pelo handler do pool: um erro assíncrono (ex.: 57P01 quando o Postgres reinicia) sem listener
+      // derrubaria o processo. O cliente é reutilizado pelo pool, então o listener é anexado uma vez.
+      if (!guardedClients.has(client)) {
+        guardedClients.add(client);
+        client.on('error', (err) => {
+          dbErrors.inc({ code: (err as { code?: string }).code ?? 'CLIENT_ERROR' });
+          logger.error({ err, component: 'db-client' }, 'Erro assíncrono em conexão retirada do pool');
+        });
+      }
+      return client;
     } catch (err) {
       dbErrors.inc({ code: classify(err) });
       throw err;
