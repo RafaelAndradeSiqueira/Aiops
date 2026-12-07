@@ -49,6 +49,15 @@ export const llmEnvSchema = z
     OPENROUTER_API_KEY: optionalString,
     OPENROUTER_MODEL: z.preprocess(emptyToUndefined, z.string().default('anthropic/claude-sonnet-4.5')),
     OPENROUTER_BASE_URL: z.preprocess(emptyToUndefined, z.url().default('https://openrouter.ai/api/v1')),
+    /** Modelos de fallback (separados por vírgula), enviados à OpenRouter em `models` após o principal. */
+    OPENROUTER_FALLBACK_MODELS: z.preprocess(emptyToUndefined, z.string().default('')),
+    /** Roteamento de provedores da OpenRouter: provider.sort.by (price | throughput | latency). */
+    OPENROUTER_PROVIDER_SORT: z.preprocess(emptyToUndefined, z.enum(['price', 'throughput', 'latency']).default('throughput')),
+    OPENROUTER_HTTP_REFERER: z.preprocess(emptyToUndefined, z.string().default('')),
+    OPENROUTER_APP_TITLE: z.preprocess(emptyToUndefined, z.string().default('AIOps Commander')),
+    LLM_TEMPERATURE: z.preprocess(emptyToUndefined, z.coerce.number().min(0).max(2).default(0)),
+    /** provider = saída estruturada nativa do modelo (providerStrategy); tool = via tool calling (toolStrategy). */
+    LLM_STRUCTURED_STRATEGY: z.enum(['provider', 'tool']).default('provider'),
     LLM_TIMEOUT_MS: intWithDefault(60_000),
     LLM_MAX_RETRIES: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(5).default(2)),
     INVESTIGATION_MAX_ITERATIONS: intWithDefault(2),

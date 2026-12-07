@@ -2,7 +2,8 @@ import type { RootCauseAnalysis, ToolEnvelope } from '@aiops/shared-schemas';
 import { describe, expect, it } from 'vitest';
 import { formatEvidenceForLlm, EvidenceRegistry } from '../src/agents/evidence.js';
 import { runInvestigator } from '../src/agents/agents.js';
-import { validateRootCause, type EvidenceRef } from '../src/graphs/validation.js';
+import { validateRootCause } from '../src/graph/validation/graph.js';
+import type { EvidenceRef } from '../src/graph/validation/state.js';
 import { Budget, type ChatMessage, type LlmClient } from '../src/llm/types.js';
 import type { McpHub } from '../src/mcp/hub.js';
 

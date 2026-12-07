@@ -1,23 +1,16 @@
-import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from '@langchain/core/messages';
-import { ChatOpenAI } from '@langchain/openai';
+import { AIMessage, HumanMessage, SystemMessage, ToolMessage, type BaseMessage } from 'langchain';
 import type { z } from 'zod';
+import type { ModelConfig } from '../config.js';
+import { OpenRouterService } from '../services/openRouterService.js';
 import type { CallContext, ChatMessage, LlmClient, ToolSpec, Usage } from './types.js';
 
-export interface OpenRouterOptions {
-  apiKey: string;
-  model: string;
-  baseURL: string;
-  timeoutMs: number;
-  maxRetries: number;
-}
-
-function toLangChain(messages: ChatMessage[]): BaseMessage[] {
+export function toLangChainMessages(messages: ChatMessage[]): BaseMessage[] {
   return messages.map((m) => {
     switch (m.role) {
       case 'system':
-        return new SystemMessage(m.content);
+        return new SystemMessage({ content: m.content });
       case 'user':
-        return new HumanMessage(m.content);
+        return new HumanMessage({ content: m.content });
       case 'assistant':
         return new AIMessage({
           content: m.content,
@@ -29,72 +22,50 @@ function toLangChain(messages: ChatMessage[]): BaseMessage[] {
   });
 }
 
-function usageOf(msg: AIMessage | undefined): Usage {
-  const u = msg?.usage_metadata;
-  return { inputTokens: u?.input_tokens ?? 0, outputTokens: u?.output_tokens ?? 0 };
-}
-
 /**
- * Cliente OpenRouter (API compatível com OpenAI) via LangChain. O tracing do
- * LangSmith é automático quando LANGSMITH_TRACING=true (ver configureLangSmith).
- * Credenciais vêm exclusivamente do ambiente e nunca são logadas.
+ * Adaptador do `OpenRouterService` para a interface `LlmClient` do motor. A interface continua
+ * existindo para que o orçamento (`withBudget`) e o modo controlado (`rule-based`) funcionem
+ * com os mesmos agentes e grafos.
  */
 export class OpenRouterLlmClient implements LlmClient {
   readonly mode = 'openrouter' as const;
   readonly model: string;
-  private readonly chatModel: ChatOpenAI;
+  private readonly service: OpenRouterService;
 
-  constructor(opts: OpenRouterOptions) {
-    this.model = opts.model;
-    this.chatModel = new ChatOpenAI({
-      model: opts.model,
-      apiKey: opts.apiKey,
-      temperature: 0,
-      timeout: opts.timeoutMs,
-      maxRetries: opts.maxRetries,
-      configuration: {
-        baseURL: opts.baseURL,
-        defaultHeaders: { 'HTTP-Referer': 'https://github.com/aiops-commander', 'X-Title': 'AIOps Commander' },
-      },
-    });
+  constructor(config: ModelConfig, service?: OpenRouterService) {
+    this.service = service ?? new OpenRouterService(config);
+    this.model = config.models.join(' → ');
   }
 
   async chat(messages: ChatMessage[], tools: ToolSpec[], ctx: CallContext) {
-    const bound = tools.length
-      ? this.chatModel.bindTools(
-          tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.parameters } })),
-        )
-      : this.chatModel;
-    const res = (await bound.invoke(toLangChain(messages), { runName: `${ctx.agent}:${ctx.purpose}`, tags: [ctx.agent], metadata: ctx.meta })) as AIMessage;
-    const content = typeof res.content === 'string' ? res.content : JSON.stringify(res.content);
+    const { message, usage } = await this.service.chatWithTools(toLangChainMessages(messages), tools, {
+      runName: `${ctx.agent}:${ctx.purpose}`,
+      tags: [ctx.agent],
+      metadata: ctx.meta,
+    });
+    const content = typeof message.content === 'string' ? message.content : JSON.stringify(message.content);
     return {
       message: {
         role: 'assistant' as const,
         content,
-        toolCalls: (res.tool_calls ?? []).map((t, i) => ({ id: t.id ?? `call_${i}`, name: t.name, args: (t.args ?? {}) as Record<string, unknown> })),
+        toolCalls: (message.tool_calls ?? []).map((t, i) => ({ id: t.id ?? `call_${i}`, name: t.name, args: (t.args ?? {}) as Record<string, unknown> })),
       },
-      usage: usageOf(res),
+      usage,
     };
   }
 
   async structured<S extends z.ZodType>(messages: ChatMessage[], schema: S, name: string, ctx: CallContext) {
-    const runnable = this.chatModel.withStructuredOutput(schema as unknown as z.ZodObject, { name, includeRaw: true, method: 'functionCalling' });
-    const res = (await runnable.invoke(toLangChain(messages), { runName: `${ctx.agent}:${name}`, tags: [ctx.agent], metadata: ctx.meta })) as {
-      raw: AIMessage;
-      parsed: unknown;
-    };
-    const usage = usageOf(res.raw);
-    const parsed = schema.safeParse(res.parsed);
-    if (!parsed.success) {
-      const err = new Error(
-        `Saída estruturada inválida (${name}): ${parsed.error.issues
-          .slice(0, 5)
-          .map((i) => `${i.path.join('.')}: ${i.message}`)
-          .join('; ')}`,
-      );
-      (err as Error & { usage?: Usage }).usage = usage;
+    const result = await this.service.generateStructuredFromMessages(toLangChainMessages(messages), schema, {
+      runName: `${ctx.agent}:${name}`,
+      tags: [ctx.agent],
+      metadata: ctx.meta,
+    });
+    if (!result.success) {
+      // Erro com o uso registrado: o orçamento contabiliza tokens também das tentativas inválidas.
+      const err = new Error(`Saída estruturada inválida (${name}): ${result.error}`) as Error & { usage?: Usage };
+      err.usage = result.usage;
       throw err;
     }
-    return { value: parsed.data as z.infer<S>, usage };
+    return { value: result.data, usage: result.usage };
   }
 }

@@ -1,0 +1,8 @@
+{
+  "node_version": "24",
+  "graphs": {
+    "root_cause_validation": "./src/graph/factory.ts:validation",
+    "incident_investigation": "./src/graph/factory.ts:investigation"
+  },
+  "env": "../../.env"
+}

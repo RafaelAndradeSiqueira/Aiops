@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from '@aiops/database';
 import type { VerificationCheck } from '@aiops/shared-schemas';
 import type { InvestigationEventType, Role } from '@aiops/shared-types';
-import type { RecoveryDeps, StepResult, StoredPlan, VerificationResult } from '../graphs/approval.js';
+import type { RecoveryDeps, StepResult, StoredPlan, VerificationResult } from '../graph/approval/state.js';
 import type { McpHub } from '../mcp/hub.js';
 import type { EventPublisher } from '../persistence/prisma-repository.js';
 import { operationParamsOf, type ExecutionSnapshot, type PlanStep } from './authorization.js';

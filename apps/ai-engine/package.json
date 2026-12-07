@@ -18,7 +18,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "eval": "pnpm run build && node --enable-source-maps dist/eval/run.js"
+    "eval": "pnpm run build && node --enable-source-maps dist/eval/run.js",
+    "langgraph:serve": "npx @langchain/langgraph-cli dev"
   },
   "dependencies": {
     "@aiops/config": "workspace:*",
@@ -39,6 +40,7 @@
     "@langchain/langgraph-checkpoint-postgres": "^1.2.0",
     "@langchain/openai": "^1.8.6",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "langchain": "^1.6.10",
     "zod": "^4.6.7"
   }
 }

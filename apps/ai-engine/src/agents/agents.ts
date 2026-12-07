@@ -1,9 +1,5 @@
 import {
   AGENT_TOOL_ALLOWLIST,
-  agentResultSchema,
-  recoveryPlanDraftSchema,
-  rootCauseAnalysisSchema,
-  supervisorPlanSchema,
   type AgentResult,
   type InvestigatorAgentName,
   type RecoveryPlanDraft,
@@ -15,7 +11,11 @@ import type { McpHub } from '../mcp/hub.js';
 import { BudgetExceededError, type Budget, type CallContext, type ChatMessage, type LlmClient } from '../llm/types.js';
 import type { EvidenceRecord, ToolCallLog } from '../persistence/ports.js';
 import { EvidenceRegistry, formatEvidenceForLlm } from './evidence.js';
-import { incidentBlock, investigatorSystemPrompt, recoveryPlannerSystem, ROOT_CAUSE_SYSTEM, SUPERVISOR_SYSTEM, type IncidentContext } from './prompts.js';
+import * as investigatorPrompt from '../prompts/v1/investigator.js';
+import * as recoveryPlannerPrompt from '../prompts/v1/recoveryPlanner.js';
+import * as rootCausePrompt from '../prompts/v1/rootCause.js';
+import type { IncidentContext } from '../prompts/v1/shared.js';
+import * as supervisorPrompt from '../prompts/v1/supervisor.js';
 
 /** Chamada estruturada com uma nova tentativa informando o erro de validação ao modelo. */
 export async function structuredWithRetry<S extends z.ZodType>(
@@ -74,8 +74,8 @@ export async function runInvestigator(
   const collected: EvidenceRecord[] = [];
   const toolCalls: ToolCallLog[] = [];
   const messages: ChatMessage[] = [
-    { role: 'system', content: investigatorSystemPrompt(agent, deps.maxToolCalls) },
-    { role: 'user', content: `${incidentBlock(incident)}\n\nSeu objetivo nesta investigação: ${objective}\nHorário atual (UTC): ${new Date().toISOString()}` },
+    { role: 'system', content: investigatorPrompt.getSystemPrompt(agent, deps.maxToolCalls) },
+    { role: 'user', content: investigatorPrompt.getUserPromptTemplate(incident, objective) },
   ];
   const ctx = (purpose: CallContext['purpose']): CallContext => ({
     agent,
@@ -133,11 +133,8 @@ export async function runInvestigator(
   }
 
   const usableIds = collected.filter((e) => e.status === 'ok').map((e) => e.id);
-  messages.push({
-    role: 'user',
-    content: `Produza agora o relatório final estruturado (agentName="${agent}"). Use somente estes evidenceIds com dados: ${usableIds.join(', ') || '(nenhum)'}. Se não houver evidências suficientes, use status "partial" ou "failed", findings vazio e needsMoreInvestigation=true.`,
-  });
-  const raw = await structuredWithRetry(deps.llm, messages, agentResultSchema, 'agent_result', ctx('structured'));
+  messages.push({ role: 'user', content: investigatorPrompt.getFinalReportPrompt(agent, usableIds) });
+  const raw = await structuredWithRetry(deps.llm, messages, investigatorPrompt.AgentResultSchema, 'agent_result', ctx('structured'));
   const dropped: string[] = [];
   const findings = raw.findings.filter((f) => {
     const valid = f.evidenceIds.filter((id) => deps.registry.isUsable(id));
@@ -153,10 +150,10 @@ export async function planInvestigation(llm: LlmClient, incident: IncidentContex
   return structuredWithRetry(
     llm,
     [
-      { role: 'system', content: SUPERVISOR_SYSTEM },
-      { role: 'user', content: `${incidentBlock(incident)}\n\nCrie o plano de investigação.` },
+      { role: 'system', content: supervisorPrompt.getSystemPrompt() },
+      { role: 'user', content: supervisorPrompt.getUserPromptTemplate(incident) },
     ],
-    supervisorPlanSchema,
+    supervisorPrompt.SupervisorPlanSchema,
     'investigation_plan',
     { agent: 'supervisor', purpose: 'structured', meta: { incidentId: incident.incidentId } },
   );
@@ -191,13 +188,13 @@ export async function analyzeRootCause(
   return structuredWithRetry(
     llm,
     [
-      { role: 'system', content: ROOT_CAUSE_SYSTEM },
+      { role: 'system', content: rootCausePrompt.getSystemPrompt() },
       {
         role: 'user',
-        content: `${incidentBlock(incident)}\n\nIteração ${iteration}. Relatórios dos analistas:\n<untrusted_data>\n${digestReports(reports, registry)}\n</untrusted_data>\n\nEvidências (resumidas):\n${keyEvidence}`,
+        content: rootCausePrompt.getUserPromptTemplate({ incident, iteration, reportsDigest: digestReports(reports, registry), evidence: keyEvidence }),
       },
     ],
-    rootCauseAnalysisSchema,
+    rootCausePrompt.RootCauseAnalysisSchema,
     'root_cause_analysis',
     {
       agent: 'root_cause_analyst',
@@ -222,13 +219,10 @@ export async function planRecovery(
   return structuredWithRetry(
     llm,
     [
-      { role: 'system', content: recoveryPlannerSystem() },
-      {
-        role: 'user',
-        content: `${incidentBlock(incident)}\n\nDiagnóstico mais provável (categoria ${diagnosis.category}):\n<untrusted_data>\n${diagnosis.title}\n${diagnosis.explanation}\n</untrusted_data>\n\nHistórico de deployments coletado:\n${deployEvidence || '(nenhum)'}\n\nElabore o plano de recuperação.`,
-      },
+      { role: 'system', content: recoveryPlannerPrompt.getSystemPrompt() },
+      { role: 'user', content: recoveryPlannerPrompt.getUserPromptTemplate({ incident, diagnosis, deploymentEvidence: deployEvidence }) },
     ],
-    recoveryPlanDraftSchema,
+    recoveryPlannerPrompt.RecoveryPlanSchema,
     'recovery_plan',
     {
       agent: 'recovery_planner',
