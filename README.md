@@ -1,149 +1,198 @@
+<div align="center">
+
 # AIOps Commander
 
-Plataforma SaaS multi-tenant em que agentes de IA investigam incidentes de produção: coletam evidências reais (métricas, logs, deployments, banco), correlacionam, ranqueiam hipóteses de causa raiz, propõem um plano de recuperação a partir de um **catálogo fechado** de operações e **só executam após aprovação humana explícita**, verificando a recuperação e auditando tudo.
+**Agentes de IA que investigam o incidente, apontam a causa com provas e só corrigem depois que um humano aprova.**
 
-> **Estado honesto do projeto** (detalhes em [`PROJECT_STATE.md`](PROJECT_STATE.md) e no relatório final):
-> - O modo `openrouter` (agentes LLM reais) está implementado, mas **nunca foi executado**: nenhuma `OPENROUTER_API_KEY` esteve disponível no desenvolvimento.
-> - Todas as execuções verificadas usaram `LLM_MODE=rule-based`, um modo determinístico controlado que roda sem LLM. A interface rotula esse modo explicitamente.
-> - As métricas de avaliação publicadas em [`docs/evaluation/`](docs/evaluation/) valem **apenas para o modo rule-based** contra o laboratório local.
->   Com o laboratório limpo, o modo rule-based acertou 5 dos 8 cenários, sem falsos positivos ([`RESULTS.md`](docs/evaluation/RESULTS.md)).
-> - O relatório técnico final está em [`docs/RELATORIO_FINAL.md`](docs/RELATORIO_FINAL.md).
+![Node](https://img.shields.io/badge/Node-24-339933?logo=node.js&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)
+![NestJS](https://img.shields.io/badge/NestJS-12-E0234E?logo=nestjs&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph.js-1.7-1C3C3C?logo=langchain&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-7%20servidores-6E56CF)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![PostgreSQL](https://img.shields.io/badge/Postgres-17%20%2B%20pgvector-4169E1?logo=postgresql&logoColor=white)
 
-## Arquitetura em uma tela
+[Como funciona](#como-funciona) · [Rodando local](#rodando-local) · [Segurança](#segurança-por-design) · [Documentação](docs/)
 
+</div>
+
+---
+
+São 3h da manhã, o checkout começou a devolver erro 500 e o plantonista abre seis abas: Grafana, Loki, GitHub, Sentry, o banco e o canal do time. Metade do tempo do incidente é gasta **juntando contexto**, não resolvendo.
+
+O AIOps Commander faz essa parte. Quatro agentes especialistas consultam métricas, logs, deploys e banco **em paralelo**, cruzam as evidências e entregam um diagnóstico em que cada afirmação aponta para o dado que a sustenta. O plano de correção chega pronto, mas **nada é executado até uma pessoa aprovar** aquele plano exato.
+
+<div align="center">
+  <img src="docs/images/investigation-diagnosis.png" width="900" alt="Investigação concluída: diagnóstico conclusivo, hipóteses ranqueadas e o feed ao vivo dos agentes">
+  <br><sub>Deadlock diagnosticado com 3 evidências de 3 fontes independentes, enquanto o feed mostra cada ferramenta que os agentes chamaram.</sub>
+</div>
+
+## O que ele faz
+
+- **Diagnóstico com prova, não com palpite.** Cada hipótese cita os IDs das evidências que a apoiam e das que a contradizem. Uma validação determinística descarta referências inventadas e só promove a hipótese líder com score e margem suficientes.
+- **Investigação paralela em segundos.** Analistas de logs, métricas, deploys e banco rodam ao mesmo tempo (LangGraph + `Send`); no laboratório, o ciclo completo leva cerca de 2 segundos.
+- **Correção com freio de mão.** O plano usa só um catálogo fechado de operações (rollback, desligar feature flag, reset de pool, cancelar queries). A aprovação fica presa ao hash do plano: mudou um parâmetro, a aprovação deixa de valer.
+- **Verifica antes de declarar vitória.** Depois de executar, o sistema mede a taxa de erro e o health check; o incidente só vira `RESOLVED` se o serviço de fato voltou.
+- **Multi-tenant e auditável.** Cada organização vê só os próprios dados, com papéis (OWNER, ADMIN, RESPONDER, VIEWER). Toda ação fica registrada com o autor: usuário, agente ou sistema.
+- **Laboratório incluso.** Uma loja de demonstração com 8 falhas reproduzíveis (deadlock, deploy com bug, pool esgotado…) para ver o sistema trabalhando sem precisar quebrar produção.
+
+## Como funciona
+
+```mermaid
+flowchart LR
+    A[Incidente aberto] --> B[Supervisor<br/>planeja a investigação]
+    B --> C1[Logs]
+    B --> C2[Métricas]
+    B --> C3[Deploys]
+    B --> C4[Banco]
+    C1 & C2 & C3 & C4 --> D[Root Cause Analyst<br/>hipóteses concorrentes]
+    D --> E{Validação<br/>determinística}
+    E -- evidência insuficiente --> B
+    E -- diagnóstico --> F[Recovery Planner<br/>catálogo fechado]
+    F --> G[/Aprovação humana<br/>presa ao hash do plano/]
+    G --> H[Executor revalida<br/>papel · prazo · hash]
+    H --> I[Executa e verifica]
+    I --> J[Incidente resolvido<br/>+ auditoria]
 ```
-            ┌──────────── apps/web (React/Vite) ────────────┐
-            │ incidentes · investigação ao vivo (SSE) ·     │
-            │ hipóteses · evidências · aprovações · auditoria│
-            └───────────────────────┬───────────────────────┘
-                                    │ REST + SSE (JWT, X-Organization-Id)
-            ┌───────────────────────▼───────────────────────┐
-            │ apps/api (NestJS): auth, tenancy, RBAC,        │
-            │ catálogo, integrações (segredos AES-GCM),      │
-            │ incidentes, aprovações, relatórios, auditoria  │
-            └──────┬──────────────────────────────┬─────────┘
-                   │ BullMQ (Redis)               │ Postgres + pgvector
-            ┌──────▼──────────────────────────────▼─────────┐
-            │ apps/workers → apps/ai-engine (LangGraph)      │
-            │  Investigation Graph ─► Validation Subgraph    │
-            │  Recovery Approval Graph (interrupt/resume)    │
-            │  Executor (código, não LLM) ─► Recovery MCP    │
-            └──────┬────────────────────────────────────────┘
-                   │ MCP stdio (somente leitura para agentes)
-   observability · logs · deployment · database · github · sentry │ recovery (só executor)
-                   │
-            ┌──────▼──────── laboratório ───────────────────┐
-            │ apps/demo-api (8 cenários reais) · Prometheus  │
-            │ · Loki · Grafana · Postgres do lab             │
-            └───────────────────────────────────────────────┘
+
+Os agentes **só leem**: cada um tem uma lista fixa de ferramentas MCP somente leitura. Quem executa a correção é código determinístico no worker, nunca o modelo de linguagem.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/approval-confirm.png" alt="Plano de recuperação aguardando aprovação, com hash"><br><sub><b>Aprovação.</b> O plano mostra impacto, riscos, verificação e o hash exato que está sendo autorizado.</sub></td>
+    <td width="50%"><img src="docs/images/recovery-executed.png" alt="Plano executado com sucesso"><br><sub><b>Execução.</b> Rollback para v1.3.2 executado e verificado; cada agente mostra quantas ferramentas usou.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/integrations.png" alt="Integrações com segredos mascarados"><br><sub><b>Integrações.</b> Prometheus, Loki, Postgres, GitHub e Sentry; segredos criptografados (AES-256-GCM) que nunca voltam ao navegador.</sub></td>
+    <td width="50%"><img src="docs/images/audit.png" alt="Trilha de auditoria"><br><sub><b>Auditoria.</b> Quem pediu, quem aprovou, o que foi executado e o resultado da verificação.</sub></td>
+  </tr>
+</table>
+
+## Rodando local
+
+Requer **Node 24+**, **Docker** e **corepack** (vem com o Node).
+
+```bash
+corepack enable && pnpm install
+cp .env.example .env          # preencha JWT_SECRET, ENCRYPTION_KEY e LAB_ADMIN_TOKEN (comandos abaixo)
+docker compose up -d          # Postgres, Redis, Prometheus, Loki e Grafana
+pnpm build && pnpm db:migrate && pnpm db:seed
 ```
 
-Documentação detalhada:
+<details>
+<summary>Gerando os segredos do <code>.env</code></summary>
 
-| Tema | Documento |
+```bash
+node -e "console.log('JWT_SECRET=' + require('crypto').randomBytes(48).toString('base64url'))"
+node -e "console.log('ENCRYPTION_KEY=' + require('crypto').randomBytes(32).toString('base64'))"
+node -e "console.log('LAB_ADMIN_TOKEN=' + require('crypto').randomBytes(24).toString('hex'))"
+```
+
+Defina também `LLM_MODE=rule-based` para rodar sem chave de IA, ou `LLM_MODE=openrouter` com `OPENROUTER_API_KEY`.
+</details>
+
+Depois, cada serviço em um terminal:
+
+```bash
+pnpm dev:demo      # loja de demonstração (porta 4000)
+pnpm dev:api       # API REST + SSE (porta 3000, Swagger em /docs)
+pnpm dev:workers   # filas: investigação, recuperação, verificação
+pnpm dev:web       # interface (porta 5173)
+```
+
+Acesse <http://localhost:5173> com `owner@aiops.local` e a senha de laboratório definida em `SEED_PASSWORD` (sem ela, o seed usa `aiops-lab-2026`).
+
+## Vendo funcionar em 2 minutos
+
+```bash
+pnpm --filter @aiops/demo-api scenario bad-deployment on
+```
+
+1. Espere um minuto para os erros aparecerem nas métricas e nos logs.
+2. Em **Incidentes → Novo incidente**, descreva o sintoma ("erros 500 no checkout").
+3. Clique em **Iniciar investigação** e acompanhe os agentes ao vivo.
+4. Revise o diagnóstico e o plano e clique em **Aprovar**.
+5. O rollback roda, a taxa de erro cai e o incidente vira `RESOLVED`.
+
+Outros cenários: `http-500`, `connection-pool`, `deadlock`, `dependency-timeout`, `slow-query`, `high-cpu` e `latency-degradation` (`scenario <nome> off` desliga, `scenario list` mostra o estado de todos).
+
+## Conectando seu ambiente
+
+O AIOps Commander **não coleta dados**: ele lê as ferramentas de observabilidade que você já tem.
+
+1. **Integrações:** cadastre uma vez por organização o Prometheus, o Loki, o Postgres (usuário somente leitura), o GitHub e o Sentry.
+2. **Projetos e serviços:** cadastre cada serviço com o `job` dele no Prometheus e o nome no Loki. É assim que os agentes sabem o que consultar, e só podem consultar o que está cadastrado.
+3. **Hosts permitidos:** libere os endereços em `INTEGRATION_ALLOWED_HOSTS` e `HEALTHCHECK_ALLOWED_HOSTS` (proteção contra SSRF).
+
+As operações de recuperação vêm implementadas para o laboratório. Em outra infraestrutura, os agentes investigam e recomendam; para executar, basta implementar as mesmas operações no Recovery MCP (por exemplo, um rollback no seu Kubernetes).
+
+## Segurança por design
+
+| Risco | Como é tratado |
 |---|---|
-| Arquitetura e fluxos | [`docs/architecture/overview.md`](docs/architecture/overview.md) |
-| Agentes e grafos LangGraph | [`docs/agents/README.md`](docs/agents/README.md) |
-| Servidores MCP e convenção de métricas | [`docs/mcp/README.md`](docs/mcp/README.md) |
-| API REST/SSE | [`docs/api/README.md`](docs/api/README.md) (Swagger em `http://localhost:3000/docs`) |
-| Modelo de segurança | [`docs/security/README.md`](docs/security/README.md) |
-| Avaliação (metodologia e resultados) | [`docs/evaluation/README.md`](docs/evaluation/README.md) |
-| Decisões de arquitetura | [`docs/decisions/`](docs/decisions/) |
+| IA executando ação indevida | Agentes não recebem nenhuma ferramenta de escrita. A execução é feita por código, depois de aprovação humana. |
+| Aprovação reaproveitada ou adulterada | Aprovação presa ao hash SHA-256 do plano, com prazo de validade; o executor revalida papel, prazo, hash e pré-condições imediatamente antes de agir. |
+| Prompt injection via logs ou commits | Todo dado externo entra no prompt delimitado como `<untrusted_data>`, com as tags internas neutralizadas. |
+| Evidência inventada pelo modelo | IDs citados são checados contra o registro de evidências; referência inexistente é descartada e hipótese sem suporte é rejeitada. |
+| Vazamento entre clientes | `organizationId` sempre vem do contexto autenticado; os MCPs só aceitam consultas a serviços da organização. |
+| Segredos expostos | Credenciais criptografadas com AES-256-GCM, redigidas nos logs e nunca devolvidas pela API. |
+| Custo descontrolado de LLM | Orçamento por investigação (chamadas, tokens e custo), contando inclusive chamadas que falham. |
 
-## Requisitos
+## Números honestos
 
-- Node.js ≥ 24 e pnpm 12 (via `corepack enable`)
-- Docker com Compose v2+
-- Porta **5433** livre para o Postgres; o compose não usa a 5432. Também precisam estar livres 6379, 9090, 3100, 3001, 3000, 4000 e 5173.
-
-## Instalação
-
-```bash
-corepack enable
-pnpm install
-cp .env.example .env        # preencha os valores (veja abaixo)
-docker compose up -d        # postgres+pgvector, redis, prometheus, loki, grafana
-pnpm build
-pnpm db:migrate && pnpm db:seed
-```
-
-### Configuração (`.env`)
-
-O `.env.example` não traz nenhum valor secreto. O `.env` está no `.gitignore`. Os valores obrigatórios são:
-
-| Variável | Como obter |
+| O quê | Resultado |
 |---|---|
-| `JWT_SECRET` | `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
-| `ENCRYPTION_KEY` | 32 bytes em base64: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
-| `LAB_ADMIN_TOKEN` | Qualquer valor aleatório longo. É o token que o Recovery MCP usa nos endpoints administrativos do laboratório. |
-| `LLM_MODE` | `openrouter` (precisa de `OPENROUTER_API_KEY`) ou `rule-based` (modo controlado, sem LLM) |
-| `OPENROUTER_MODEL` / `OPENROUTER_FALLBACK_MODELS` | Modelo principal e fallbacks (separados por vírgula), tentados em ordem pela OpenRouter |
-| `OPENROUTER_PROVIDER_SORT` | Roteamento de provedor: `price`, `throughput` ou `latency` |
-| `LLM_STRUCTURED_STRATEGY` | `provider` (JSON schema nativo) ou `tool` (para modelos sem suporte nativo) |
+| Testes unitários (ai-engine) | 36 passando |
+| Testes da API | 13 passando |
+| Integração (MCPs contra o laboratório real) | 8 passando |
+| E2E (Playwright) | 5 passando |
+| Avaliação dos 8 cenários, modo `rule-based` | 5/8 diagnósticos corretos, 0 falsos positivos |
 
-Variáveis opcionais:
-- `OPENROUTER_API_KEY` e `OPENROUTER_MODEL`.
-- `LANGSMITH_API_KEY`, para tracing.
-- `GITHUB_TOKEN` e `SENTRY_AUTH_TOKEN`, usados só como padrão do seed.
-- `INTEGRATION_ALLOWED_HOSTS` e `HEALTHCHECK_ALLOWED_HOSTS`, as allowlists de egress.
+A avaliação publicada vale para o **modo `rule-based`** (regras determinísticas, sem LLM), que a interface identifica como "modo controlado". O modo `openrouter`, com LLM de verdade, está implementado e testado sem rede, mas ainda não foi avaliado com uma chave real. Detalhes e os três cenários que falharam: [docs/evaluation/RESULTS.md](docs/evaluation/RESULTS.md).
 
-Sem credencial, a integração responde `not_configured` e nunca simula dados.
+## Stack
 
-## Execução
+| Camada | Tecnologia |
+|---|---|
+| Agentes | LangGraph.js, LangChain, OpenRouter (fallback de modelos), LangSmith |
+| Ferramentas | 7 servidores MCP: observabilidade, logs, deploys, banco, GitHub, Sentry, recuperação |
+| Backend | NestJS 12 (REST + SSE), BullMQ, Prisma 7 |
+| Dados | PostgreSQL 17 + pgvector (memória de incidentes), Redis |
+| Observabilidade | Prometheus, Loki, Grafana, OpenTelemetry |
+| Frontend | React 19 + Vite |
+| Qualidade | Vitest, Playwright, ESLint, Prettier, TypeScript strict |
 
-Em terminais separados:
-
-```bash
-pnpm dev:demo      # laboratório :4000 (gera tráfego sintético ~6 req/s)
-pnpm dev:api       # API :3000 (Swagger em /docs)
-pnpm dev:workers   # filas BullMQ (investigação, recuperação, verificação, embeddings)
-pnpm dev:web       # dashboard :5173
+```
+apps/
+  api/          API REST + SSE: auth, RBAC, incidentes, aprovações, auditoria
+  workers/      filas: investigação, execução da recuperação, verificação
+  ai-engine/    agentes, grafos LangGraph, prompts versionados, hub MCP, avaliação
+  web/          interface React
+  demo-api/     laboratório com 8 falhas reproduzíveis
+mcp-servers/    um servidor MCP por domínio (6 de leitura + recuperação)
+packages/       config, logger, database, schemas e tipos compartilhados
+docs/           arquitetura, agentes, MCP, API, segurança, avaliação e ADRs
 ```
 
-Usuários do seed:
-- `owner@aiops.local`, `admin@aiops.local`, `responder@aiops.local` e `viewer@aiops.local`, todos na organização `aiops-lab`.
-- `outsider@outra.local`, em outra organização.
-
-A senha é `SEED_PASSWORD` (o padrão está documentado em `packages/database/prisma/seed.ts`). Ela serve **apenas para o laboratório local**.
-
-## Uso (fluxo principal)
-
-1. Ative uma falha real no laboratório:
-   ```bash
-   pnpm --filter @aiops/demo-api scenario list
-   pnpm --filter @aiops/demo-api scenario deadlock on
-   ```
-   Cenários disponíveis: `http-500`, `slow-query`, `connection-pool`, `high-cpu`, `bad-deployment`, `dependency-timeout`, `deadlock` e `latency-degradation`.
-2. Aguarde cerca de 1–2 min, até as métricas aparecerem no Prometheus.
-3. Na UI (`http://localhost:5173`), entre como `owner@aiops.local` e crie um incidente para o serviço `demo-api`. Depois clique em **Iniciar investigação**.
-4. Acompanhe ao vivo os agentes, as chamadas de ferramenta, as evidências e as hipóteses.
-5. Se a causa raiz for confirmada, o plano de recuperação aparece com hash, riscos e pré-condições. Um OWNER ou ADMIN **aprova** ou **rejeita** o plano.
-6. O worker revalida RBAC, expiração, hash e pré-condições. Em seguida executa via Recovery MCP, verifica as métricas e marca o incidente como `RESOLVED`.
-7. O relatório pode ser exportado em Markdown pela página do incidente. A auditoria fica em **Auditoria**.
-
-Para desligar todos os cenários: `pnpm --filter @aiops/demo-api scenario <id> off`.
-
-## Testes e qualidade
+## Testes e avaliação
 
 ```bash
+pnpm test                                       # unitários + API
+pnpm --filter @aiops/ai-engine test:integration # requer o laboratório rodando
+pnpm test:e2e                                   # requer a stack completa
+pnpm eval                                       # roda os 8 cenários e gera o relatório
 pnpm lint && pnpm format:check
-pnpm --filter @aiops/ai-engine test               # 28 testes unitários (autorização, validação, schemas, cripto, detectores)
-pnpm --filter @aiops/api test                     # 13 testes de API (tenancy, RBAC, segredos, aprovações adulteradas/expiradas)
-pnpm --filter @aiops/ai-engine test:integration   # 8 testes MCP contra o laboratório real (requer stack de pé)
-pnpm test:e2e                                     # 5 testes Playwright (Edge; requer stack de pé)
-pnpm eval                                         # avaliação dos 8 cenários + controle (~55 min)
 ```
 
-## Estrutura
+## Documentação
 
-```
-apps/        api · workers · ai-engine · demo-api · web
-packages/    config · logger · shared-types · shared-schemas · database · observability
-mcp-servers/ common · observability · logs · deployment · database · github · sentry · recovery
-infrastructure/ prometheus · loki · grafana · postgres · redis
-docs/        architecture · agents · mcp · api · security · evaluation · decisions
-```
+- [Arquitetura](docs/architecture/overview.md) e [decisões (ADRs)](docs/decisions/)
+- [Agentes e grafos](docs/agents/README.md) · [Consumo de LangChain/LangGraph/OpenRouter](docs/agents/LLM_E_LANGGRAPH.md)
+- [Servidores MCP](docs/mcp/README.md) · [API](docs/api/README.md) · [Segurança](docs/security/README.md)
+- [Avaliação](docs/evaluation/README.md) · [Relatório técnico](docs/RELATORIO_FINAL.md)
 
-## Continuidade
+---
 
-`IMPLEMENTATION_PLAN.md`, `PROJECT_STATE.md` e `CONTINUATION.md` registram o progresso, as pendências e a forma de retomar o trabalho. `CLAUDE.md` traz as convenções para sessões futuras.
+<div align="center">
+Feito por <b>Rafael Andrade</b>
+</div>
