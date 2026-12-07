@@ -106,7 +106,7 @@ export class LabController {
   @Post('lab/recovery/reset-connection-pool')
   async resetPool(@Headers('x-lab-admin-token') token?: string) {
     assertAdmin(token);
-    const released = this.shop.forgetLeakedConnections();
+    const released = this.shop.destroyLeakedConnections();
     const result = await this.db.resetPool();
     return { ...result, leakedConnectionsDiscarded: released };
   }

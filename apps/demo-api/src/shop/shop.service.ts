@@ -29,7 +29,7 @@ interface Product {
  */
 export class ShopService {
   private catalogCache: { at: number; data: unknown } | null = null;
-  private leaked: Array<{ release: () => void }> = [];
+  private leaked: Array<{ release: (destroy?: boolean | Error) => void }> = [];
   private cpuTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -101,9 +101,20 @@ export class ShopService {
     return { exported: rows[0]?.n ?? 0 };
   }
 
-  /** Usado por reset_connection_pool: conexões vazadas pertencem ao pool antigo. */
-  forgetLeakedConnections(): number {
+  /**
+   * Usado por reset_connection_pool. As conexões vazadas continuam retiradas do pool antigo,
+   * e `pool.end()` não encerra clientes retirados: é preciso destruí-las explicitamente
+   * (`release(true)` fecha a conexão no Postgres), senão ficam ociosas indefinidamente.
+   */
+  destroyLeakedConnections(): number {
     const n = this.leaked.length;
+    for (const client of this.leaked) {
+      try {
+        client.release(true);
+      } catch {
+        // cliente já encerrado (ex.: conexão terminada pelo servidor)
+      }
+    }
     this.leaked = [];
     return n;
   }
