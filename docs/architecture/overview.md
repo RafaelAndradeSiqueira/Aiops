@@ -64,7 +64,7 @@ Cada transição publica um evento no Redis (canal por investigação). A API re
   - Na API, a idempotência usa `idempotencyKey` com escopo por organização.
 - **Outbox/reconciliador:** a cada 60 s, os workers re-enfileiram decisões já gravadas cujo job de recuperação não existe. O jobId determinístico impede execução duplicada.
 - **DLQ:** jobs com tentativas esgotadas, ou com `UnrecoverableError`, vão para a fila `dead-letter` com o erro truncado.
-- **Verificação tardia:** cerca de 5 min após uma recuperação, o worker consulta `error_rate_ratio` e `p95_latency_seconds` e registra estabilidade ou instabilidade no histórico e na auditoria.
+- **Verificação tardia:** cerca de 5 min após uma recuperação, o worker consulta a taxa de erro (5xx e 409, em janela de 5 min) e `p95_latency_seconds` e registra estabilidade ou instabilidade no histórico e na auditoria.
 
 ## Multi-tenancy
 

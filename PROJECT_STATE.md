@@ -1,21 +1,39 @@
 # PROJECT_STATE — AIOps Commander
 
-Atualizado: 2026-12-05
+Atualizado: 2026-12-07
 
 ## Estado atual
-- Fases 0–6 concluídas (ver IMPLEMENTATION_PLAN.md). Último commit relevante: workers + correção do grafo de aprovação.
-- Fluxo completo verificado manualmente contra o laboratório real em `LLM_MODE=rule-based` (modo controlado, sem LLM).
-- Sem `OPENROUTER_API_KEY` no ambiente: o modo OpenRouter nunca foi executado; nenhuma métrica de precisão de LLM existe.
+- **Fase atual:** 8 (testes, avaliação e entrega). As fases 0–7 estão concluídas (ver IMPLEMENTATION_PLAN.md).
+- **Última tarefa concluída:** documentação final (README e docs/*) e relatório final (`docs/RELATORIO_FINAL.md`).
+- **Correções de 2026-12-07:**
+  - crash do demo-api com `57P01` (handler de erro em clientes retirados do pool);
+  - checagem de estabilidade tardia passa a contar 409;
+  - `reset_connection_pool` passa a destruir as conexões vazadas.
+- **Avaliação rule-based** (`docs/evaluation/RESULTS.md`):
+  - execução 2, laboratório limpo: 5/8 corretos, 0 falsos positivos, controle correto;
+  - execução 1, contaminada: revelou um bug no `reset_connection_pool` do laboratório, já corrigido.
+- O fluxo completo foi verificado contra o laboratório real em `LLM_MODE=rule-based` (modo controlado, sem LLM): `bad-deployment` via API e `deadlock` via UI.
+- Sem `OPENROUTER_API_KEY`: o modo OpenRouter nunca foi executado e não existe métrica de precisão de LLM.
 
 ## O que roda
-- `docker compose up -d` (postgres 5433, redis, prometheus, loki, grafana 3001).
-- demo-api :4000, API :3000 (Swagger `/docs`), workers (sem porta).
-- Seed: `owner|admin|responder|viewer@aiops.local`, `outsider@outra.local`, senha `SEED_PASSWORD` (padrão do seed, apenas para o laboratório local).
+- `docker compose up -d`: postgres 5433, redis, prometheus, loki, grafana 3001.
+- demo-api :4000, API :3000 (Swagger `/docs`), workers (sem porta), web :5173.
+- Seed: `owner|admin|responder|viewer@aiops.local` e `outsider@outra.local`. A senha é `SEED_PASSWORD` (padrão do seed, apenas para o laboratório local).
 
-## Testes existentes
-- `apps/ai-engine/test/mcp-lab.integration.test.ts` (8 testes, requer lab rodando) — passando.
-- Unitários 28, API 13, Playwright 5 — todos passando em 2026-12-05.
+## Testes (última execução: 2026-12-07)
+- Unitários ai-engine: 28/28.
+- API: 13/13.
+- Integração MCP: 8/8, contra o laboratório real.
+- Playwright: 5/5 (Edge).
+- Lint e Prettier: limpos.
+- Build: ok.
 
-## Pendências conhecidas
-- Aprovação `4fcc8b40…` (primeira execução, antes da correção) ficou REJECTED com plano PENDING_APPROVAL; job na DLQ. Artefato do bug corrigido, só no banco local.
-- Pendentes: resultado da avaliação, docs finais, relatório final.
+## Decisões importantes
+- ADR-001..004.
+- O grafo de aprovação é iniciado pelo engine após o grafo de investigação (`ensureApproval`), nunca dentro de um nó.
+- Reconciliador outbox para decisões sem job.
+- Allowlist de egress para integrações.
+
+## Erros conhecidos / pendências
+- Aprovação `4fcc8b40…` (primeira execução, antes de uma correção) ficou REJECTED com o plano em PENDING_APPROVAL e o job na DLQ. É um artefato de bug já corrigido e só existe no banco local.
+- Limitações: ver `docs/RELATORIO_FINAL.md` §12.

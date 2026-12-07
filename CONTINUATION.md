@@ -1,20 +1,40 @@
 # CONTINUATION — próxima sessão
 
-## Interrompido (2026-12-05 ~18:15 UTC)
-- **Bug no demo-api**: processo caiu com erro `57P01` (conexão encerrada pelo Postgres) emitido como evento `error` sem handler em um `pg.Client`/Pool → crash. Corrigir: `pool.on('error', ...)` (e clientes avulsos) em `apps/demo-api/src/lab/db.ts`; investigar quem encerrou a conexão (provável `pg_terminate_backend`/reset de pool).
-- A avaliação foi INTERROMPIDA no caso 2/9 (`http-500`); só o controle negativo concluiu. A flag `http-500` provavelmente ficou ATIVA em `lab_flags`: ao subir o demo-api, rodar `pnpm --filter @aiops/demo-api scenario http-500 off`.
-- Há um incidente/investigação de avaliação inacabado (source='eval') no banco local.
+## Onde parou (2026-12-07)
+- A entrega está concluída no modo `rule-based`: código, testes, documentação (`README.md`, `docs/*`), avaliação versionada (`docs/evaluation/`) e relatório final (`docs/RELATORIO_FINAL.md`).
+- O único bloqueio para evoluir é externo: **`OPENROUTER_API_KEY`**. Sem ela, o modo OpenRouter não pode ser exercitado nem avaliado.
 
-## (registro anterior)
-- Avaliação `pnpm eval` (modo rule-based) rodando em background (~50 min). Resultado em `docs/evaluation/results-rule-based-*.{json,md}`.
-  Se não existir, rodar de novo: `pnpm --filter @aiops/ai-engine build && node apps/ai-engine/dist/eval/run.js` (com lab de pé, todos os cenários off). Verificar no fim que todos os cenários estão off (`pnpm --filter @aiops/demo-api scenario list`).
+## O que verificar primeiro
+1. `git status` e `git log --oneline -10`.
+2. `docker compose ps`. Se o Docker Desktop estiver parado, inicie-o.
+3. `pnpm build`.
+4. `pnpm --filter @aiops/demo-api scenario list`. Todos os cenários devem estar desligados (○).
 
-## Próximas tarefas
-1. Revisar e versionar o resultado da avaliação (não alterar números).
-2. Documentação: README (instalação, configuração, execução, uso), docs/architecture, docs/agents, docs/mcp (convenção de métricas), docs/api, docs/security, docs/evaluation/README.
-3. Relatório final em português (14 seções exigidas pela missão).
-4. Limitações a documentar: modo OpenRouter não exercitado (sem chave); verificação pós-recuperação usa 5xx/health (não cobre 409 de deadlock); nomes das flags revelam a categoria ao planner; pg_stat_statements cumulativo; token SSE na query string; teste de integração (probe) é egress para hosts allowlisted; `tmp-e2e.env` (JWT local de 8h) ficou no histórico do commit e797eea (repo sem remoto, não reescrito).
+## Próximas tarefas (se houver credenciais)
+1. Definir `LLM_MODE=openrouter`, `OPENROUTER_API_KEY` e `OPENROUTER_MODEL` no `.env`. Rodar um cenário manualmente (por exemplo, `deadlock`) e conferir no feed os tool calls, a saída estruturada e as evidências citadas.
+2. `pnpm eval` em modo openrouter. Versionar os arquivos gerados sem editar e interpretar em `docs/evaluation/RESULTS.md`.
+3. Opcional: `LANGSMITH_API_KEY` para tracing; `GITHUB_TOKEN` e `SENTRY_AUTH_TOKEN` para essas integrações.
+4. Próximos passos técnicos: `docs/RELATORIO_FINAL.md` §13.
 
-## Como retomar
-- `docker compose up -d`; `pnpm build`; `pnpm dev:demo`, `pnpm dev:api`, `pnpm dev:workers`, `pnpm dev:web`.
-- Testes: `pnpm --filter @aiops/ai-engine test` (28), `pnpm --filter @aiops/api test` (13), `pnpm --filter @aiops/ai-engine test:integration` (8), `pnpm test:e2e` (5, Edge).
+## Comandos
+- Subir o ambiente: `docker compose up -d`; `pnpm build`; `pnpm dev:demo`; `pnpm dev:api`; `pnpm dev:workers`; `pnpm dev:web`.
+- Testes:
+  - `pnpm --filter @aiops/ai-engine test` (28);
+  - `pnpm --filter @aiops/api test` (13);
+  - `pnpm --filter @aiops/ai-engine test:integration` (8, requer o laboratório);
+  - `pnpm test:e2e` (5, Edge, requer a stack).
+- Avaliação: `pnpm eval` (cerca de 55 min). Para rodar só alguns casos, `EVAL_ONLY=control-no-incident,deadlock`.
+
+## Não repetir
+- Não iniciar o grafo de aprovação dentro de um nó do grafo de investigação: o `interrupt()` propaga ao pai.
+- Não usar `:` em jobIds do BullMQ.
+- Não rodar o controle negativo da avaliação logo depois de um cenário ativo. Deixe todos os cenários desligados por mais de 4 min antes.
+- Clientes `pg` retirados do pool precisam de listener `error` (já corrigido em `apps/demo-api/src/lab/db.ts`).
+- Os testes E2E e de API usam o banco local. Não rodar E2E durante `pnpm eval`, para não gerar carga extra no laboratório.
+
+## Decisões que não devem mudar sem justificativa
+- O LLM nunca executa ações. O Recovery MCP fica fora da allowlist dos agentes.
+- A aprovação é vinculada ao hash canônico. O worker revalida tudo antes de executar.
+- O `organizationId` vem sempre do contexto autenticado.
+- O modo rule-based é rotulado na UI e nos relatórios como controlado, nunca como IA.
+- Resultados de avaliação são versionados sem edição.

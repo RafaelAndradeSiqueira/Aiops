@@ -6,6 +6,8 @@ Plataforma SaaS multi-tenant em que agentes de IA investigam incidentes de produ
 > - O modo `openrouter` (agentes LLM reais) está implementado, mas **nunca foi executado**: nenhuma `OPENROUTER_API_KEY` esteve disponível no desenvolvimento.
 > - Todas as execuções verificadas usaram `LLM_MODE=rule-based`, um modo determinístico controlado que roda sem LLM. A interface rotula esse modo explicitamente.
 > - As métricas de avaliação publicadas em [`docs/evaluation/`](docs/evaluation/) valem **apenas para o modo rule-based** contra o laboratório local.
+>   Com o laboratório limpo, o modo rule-based acertou 5 dos 8 cenários, sem falsos positivos ([`RESULTS.md`](docs/evaluation/RESULTS.md)).
+> - O relatório técnico final está em [`docs/RELATORIO_FINAL.md`](docs/RELATORIO_FINAL.md).
 
 ## Arquitetura em uma tela
 

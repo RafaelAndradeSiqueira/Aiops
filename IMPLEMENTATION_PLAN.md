@@ -32,9 +32,11 @@ Legenda: ✅ concluído e verificado · 🟡 em andamento · ⬜ pendente · ⚠
 ## Fase 7 — Frontend ✅ (fluxo completo deadlock validado pela UI)
 React/Vite: dashboard, catálogo, integrações, incidentes, investigação ao vivo (SSE), evidências, hipóteses, aprovações, relatórios.
 
-## Fase 8 — Testes, avaliação e entrega 🟡
-- ✅ Playwright 5/5 (Edge). 🟡 `pnpm eval` em execução. ⬜ Docs finais e relatório final.
-Unit (vitest), integração API (supertest), Playwright E2E, harness de avaliação dos 8 cenários (`pnpm eval`), docs finais, relatório final.
+## Fase 8 — Testes, avaliação e entrega ✅ (⚠️ avaliação apenas em modo rule-based)
+- ✅ Testes: unitários 28, API 13, integração MCP 8, Playwright 5 (Edge); lint/prettier/build ok (2026-12-07).
+- ✅ Avaliação `pnpm eval` (rule-based, 8 cenários + controle) versionada em `docs/evaluation/` com interpretação em `RESULTS.md`.
+- ✅ Documentação: README, docs/architecture, agents, mcp, api, security, evaluation; relatório final `docs/RELATORIO_FINAL.md`.
+- ⬜ (bloqueado por credencial) Avaliação em modo OpenRouter.
 
 ## Problemas encontrados
 - pnpm 12 ignora build scripts → `allowBuilds` (inclui `@scarf/scarf: false`).
@@ -42,3 +44,5 @@ Unit (vitest), integração API (supertest), Playwright E2E, harness de avaliaç
 - BullMQ 6 não aceita `:` em jobId → ids com `-`.
 - Grafo de aprovação invocado dentro de nó do grafo de investigação propagava o `interrupt()` ao pai → agora iniciado pelo engine após o grafo terminar (`ensureApproval`, idempotente).
 - Decisão gravada sem job enfileirado → reconciliador nos workers (padrão outbox).
+- demo-api caía com erro `57P01` emitido por cliente retirado do pool sem listener → handler por cliente (2026-12-07).
+- Checagem de estabilidade tardia ignorava 409 → passa a contar 5xx+409 (2026-12-07).
