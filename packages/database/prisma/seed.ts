@@ -51,6 +51,7 @@ async function main() {
   const viewer = await user('viewer@aiops.local', 'Vítor Viewer');
   const outsider = await user('outsider@outra.local', 'Otto Outsider');
   const rafael = await user('rafael@aiops.local', 'Rafael', 'teste123');
+  const demo = await user('demo@aiops.local', 'Demonstração', 'demo1234');
 
   await member(lab.id, owner.id, 'OWNER');
   await member(lab.id, admin.id, 'ADMIN');
@@ -58,6 +59,7 @@ async function main() {
   await member(lab.id, viewer.id, 'VIEWER');
   await member(other.id, outsider.id, 'OWNER');
   await member(lab.id, rafael.id, 'OWNER');
+  await member(lab.id, demo.id, 'RESPONDER');
 
   const project = await prisma.project.upsert({
     where: { organizationId_name: { organizationId: lab.id, name: 'Loja Demo' } },
@@ -106,7 +108,7 @@ async function main() {
   });
 
   console.log(
-    `Seed concluído. Organizações: ${lab.slug}, ${other.slug}. Usuários: rafael@aiops.local, owner/admin/responder/viewer@aiops.local, outsider@outra.local`,
+    `Seed concluído. Organizações: ${lab.slug}, ${other.slug}. Usuários: rafael@aiops.local, demo@aiops.local, owner/admin/responder/viewer@aiops.local, outsider@outra.local`,
   );
 }
 
