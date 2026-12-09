@@ -6,6 +6,7 @@
 
 Agentes que consultam métricas, logs, deploys e banco ao mesmo tempo, entregam um diagnóstico em que cada frase aponta para o dado que a sustenta, e deixam o plano de correção pronto esperando aprovação humana.
 
+[![CI](https://github.com/RafaelAndradeSiqueira/Aiops/actions/workflows/ci.yml/badge.svg)](https://github.com/RafaelAndradeSiqueira/Aiops/actions/workflows/ci.yml)
 ![Node](https://img.shields.io/badge/Node-24-339933?logo=node.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)
 ![NestJS](https://img.shields.io/badge/NestJS-12-E0234E?logo=nestjs&logoColor=white)
